@@ -21,14 +21,29 @@ class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    device_id = Column(Text, nullable=False, unique=True)
-    card_recto_url = Column(Text)
-    card_verso_url = Column(Text)
-    verified = Column(Boolean, default=False)
+    device_id = Column(Text, nullable=True, index=True)  # Android ID (Android) ou IDFV (iOS si pas Apple Sign In) - Optionnel
+    apple_user_id = Column(Text, nullable=True, unique=True, index=True)  # Sign in with Apple ID (iOS uniquement) - Optionnel
+    card_recto_url = Column(Text, nullable=True)  # Optionnel - Plus utilisé dans le nouveau flux
+    card_verso_url = Column(Text, nullable=True)  # Optionnel - Plus utilisé dans le nouveau flux
+    verified = Column(Boolean, default=True)  # Par défaut True maintenant (pas de vérification de carte)
+
+    # Informations personnelles pour une meilleure prise en charge
+    full_name = Column(Text, nullable=True)  # Nom complet de l'utilisateur
+    age = Column(Integer, nullable=True)  # Âge de l'utilisateur
+    phone_number = Column(Text, nullable=True)  # Numéro de téléphone
+
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
     # Relations
     emergency_sessions = relationship("EmergencySession", back_populates="user")
+
+    # Contrainte: Au moins apple_user_id OU device_id doit être présent
+    __table_args__ = (
+        CheckConstraint(
+            '(apple_user_id IS NOT NULL) OR (device_id IS NOT NULL)',
+            name='check_user_identifier'
+        ),
+    )
 
 
 class Operator(Base):
@@ -49,6 +64,53 @@ class Operator(Base):
     # Relations
     emergency_sessions = relationship("EmergencySession", back_populates="operator")
     calls = relationship("Call", back_populates="operator")
+
+
+class Firefighter(Base):
+    __tablename__ = "firefighters"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(Text, nullable=False)
+    email = Column(Text, nullable=False, unique=True)
+    password_hash = Column(Text, nullable=False)
+    badge_number = Column(Text, nullable=False, unique=True)
+    rank = Column(Text, nullable=False)  # Sapeur, Caporal, Sergent, etc.
+    station = Column(Text, nullable=False)  # Caserne
+    is_active = Column(Boolean, default=True)
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("rank IN ('Sapeur', 'Caporal', 'Sergent', 'Adjudant', 'Lieutenant', 'Capitaine', 'Commandant')", name="check_firefighter_rank"),
+    )
+
+    # Relations
+    banned_devices = relationship("BannedDevice", back_populates="banned_by_firefighter")
+
+
+class BannedDevice(Base):
+    """
+    Table pour bannir définitivement des appareils (téléphones) et comptes Apple
+    Utilisé pour empêcher les utilisateurs malveillants de créer de nouveaux comptes
+    """
+    __tablename__ = "banned_devices"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    device_id = Column(Text, index=True)  # android_xxx ou ios_xxx (nullable car on peut bannir juste par Apple ID)
+    apple_user_id = Column(Text, index=True)  # Apple User ID (iOS - permanent, quasi-impossible à contourner)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))  # Utilisateur banni
+    reason = Column(Text, nullable=False)  # Raison du ban : "Canular répété", "Abus du système", etc.
+    firefighter_id = Column(Integer, ForeignKey("firefighters.id", ondelete="SET NULL"))  # Pompier qui a banni
+    banned_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    notes = Column(Text)  # Notes additionnelles
+
+    # Relations
+    user = relationship("User", foreign_keys=[user_id])
+    banned_by_firefighter = relationship("Firefighter", back_populates="banned_devices")
+
+    __table_args__ = (
+        Index("idx_banned_device_id", "device_id"),
+        Index("idx_banned_apple_user_id", "apple_user_id"),
+    )
 
 
 class EmergencySession(Base):

@@ -6,13 +6,24 @@ from models import SessionStatus
 
 # Schémas pour User
 class UserBase(BaseModel):
-    device_id: str
-    card_recto_url: Optional[str] = None
-    card_verso_url: Optional[str] = None
-    verified: bool = False
+    device_id: Optional[str] = None  # Android ID (Android) - Optionnel
+    apple_user_id: Optional[str] = None  # Sign in with Apple ID (iOS uniquement) - Optionnel
+    card_recto_url: Optional[str] = None  # Plus utilisé dans le nouveau flux
+    card_verso_url: Optional[str] = None  # Plus utilisé dans le nouveau flux
+    verified: bool = True  # Par défaut True (pas de vérification de carte)
+
+    # Informations personnelles pour une meilleure prise en charge
+    full_name: Optional[str] = None  # Nom complet de l'utilisateur
+    age: Optional[int] = None  # Âge de l'utilisateur
+    phone_number: Optional[str] = None  # Numéro de téléphone
 
 
 class UserCreate(UserBase):
+    """
+    Au moins apple_user_id OU device_id doit être fourni.
+    - iOS: apple_user_id (Sign in with Apple)
+    - Android: device_id (Android ID)
+    """
     pass
 
 
@@ -42,6 +53,43 @@ class OperatorResponse(OperatorBase):
 
     class Config:
         from_attributes = True
+
+
+# Schémas pour Firefighter
+class FirefighterBase(BaseModel):
+    name: str
+    email: EmailStr
+    badge_number: str
+    rank: str
+    station: str
+    is_active: bool = True
+
+
+class FirefighterCreate(FirefighterBase):
+    password: str
+
+
+class FirefighterResponse(FirefighterBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Schémas pour l'authentification
+class FirefighterLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    firefighter_id: int
+    firefighter_name: str
+    firefighter_rank: str
+    firefighter_station: str
 
 
 # Schémas pour EmergencySession
@@ -151,6 +199,30 @@ class CallCreate(CallBase):
 
 class CallResponse(CallBase):
     id: int
+
+    class Config:
+        from_attributes = True
+
+
+# Schémas pour BannedDevice
+class BanDeviceRequest(BaseModel):
+    device_id: Optional[str] = None
+    apple_user_id: Optional[str] = None
+    user_id: Optional[int] = None
+    reason: str
+    firefighter_id: int
+    notes: Optional[str] = None
+
+
+class BannedDeviceResponse(BaseModel):
+    id: int
+    device_id: Optional[str] = None
+    apple_user_id: Optional[str] = None
+    user_id: Optional[int] = None
+    reason: str
+    firefighter_id: Optional[int] = None
+    banned_at: datetime
+    notes: Optional[str] = None
 
     class Config:
         from_attributes = True

@@ -1,0 +1,742 @@
+================================================================================
+                    FLUX D'INSCRIPTION DES UTILISATEURS
+                              Application Auxilium
+================================================================================
+
+Date: 2025-11-09
+Version: 2.0 (Sans scan de carte d'identité)
+
+================================================================================
+1. VUE D'ENSEMBLE
+================================================================================
+
+L'inscription des utilisateurs se fait en 3 étapes simples :
+1. Écran d'accueil avec bouton "Commencer"
+2. Formulaire avec nom, âge et téléphone
+3. Création automatique du compte avec identifiant unique de l'appareil
+
+
+================================================================================
+2. FLUX DÉTAILLÉ CÔTÉ UTILISATEUR
+================================================================================
+
+ÉTAPE 1 : Écran d'accueil
+-------------------------
+- L'utilisateur lance l'application
+- Affichage : "Bienvenue sur Auxilium"
+- Icône : 🚨
+- Description : L'application d'urgence qui vous met en relation avec les secours
+- Bouton : "Commencer"
+
+
+ÉTAPE 2 : Formulaire d'informations
+------------------------------------
+L'utilisateur clique sur "Commencer" et remplit 3 champs obligatoires :
+
+Champ 1 - Nom complet *
+  - Placeholder : "Jean Dupont"
+  - Type : Texte
+  - Validation : Ne peut pas être vide
+
+Champ 2 - Âge *
+  - Placeholder : "25"
+  - Type : Numérique
+  - Validation : Entre 1 et 120
+
+Champ 3 - Numéro de téléphone *
+  - Placeholder : "+33 6 12 34 56 78"
+  - Type : Numérique (clavier téléphone)
+  - Validation : Minimum 8 caractères
+
+Boutons :
+  - "← Retour" : Retour à l'écran d'accueil
+  - "Créer mon compte" : Validation et création
+
+
+ÉTAPE 3 : Validation et création
+---------------------------------
+Quand l'utilisateur clique sur "Créer mon compte" :
+
+A. Validation frontend
+  ✓ Nom : ne peut pas être vide
+  ✓ Âge : entre 1 et 120
+  ✓ Téléphone : minimum 8 caractères
+
+  Si erreur → Affichage d'une alerte avec le problème
+
+B. Récupération de l'identifiant unique
+
+  Sur Android :
+    device_id = "android_[ID unique de l'appareil]"
+    Exemple : "android_abc123def456"
+    Source : Android ID (permanent)
+
+  Sur iOS :
+    1. Demande d'authentification Sign in with Apple
+    2. Si accepté :
+       apple_user_id = "001234.abc456def789.1234"
+       device_id = "ios_[IDFV]"
+    3. Si refusé :
+       Erreur : "Vous devez vous connecter avec Apple pour utiliser Auxilium sur iOS"
+
+C. Envoi au backend
+  POST /users avec les données suivantes :
+  {
+    "device_id": "android_abc123",
+    "apple_user_id": null,                    // ou l'ID Apple sur iOS
+    "verified": true,
+    "full_name": "Jean Dupont",
+    "age": 25,
+    "phone_number": "+33 6 12 34 56 78"
+  }
+
+
+ÉTAPE 4 : Confirmation
+----------------------
+Si succès :
+  - Message : "✅ Inscription réussie !"
+  - Description : "Votre compte a été créé avec succès"
+  - Redirection automatique après 1 seconde vers l'écran d'urgence
+
+Si erreur :
+  - Compte banni → Message spécifique de blocage
+  - Autre erreur → "Impossible de créer le compte"
+
+
+================================================================================
+3. TRAITEMENT BACKEND
+================================================================================
+
+Fichier : backend/main.py
+Endpoint : POST /users
+
+
+ÉTAPE 1 : Vérification de ban
+------------------------------
+Le backend vérifie si l'appareil a été banni :
+
+Query SQL :
+  SELECT * FROM banned_devices
+  WHERE device_id = 'android_abc123'
+     OR apple_user_id = '001234...'
+
+Si trouvé :
+  → Retour HTTP 403
+  → Message : "Votre compte a été banni définitivement pour abus du service"
+  → STOP
+
+
+ÉTAPE 2 : Vérification utilisateur existant
+--------------------------------------------
+Le backend cherche si cet appareil a déjà un compte :
+
+Query SQL (priorité Apple ID sur iOS) :
+  SELECT * FROM users
+  WHERE apple_user_id = '001234...'  -- Priorité 1 (iOS)
+     OR device_id = 'android_abc123' -- Priorité 2
+
+Cas A : Utilisateur trouvé
+  → Mise à jour des informations personnelles si changées :
+    UPDATE users SET
+      full_name = 'Jean Dupont',
+      age = 25,
+      phone_number = '+33 6 12 34 56 78'
+    WHERE id = [ID utilisateur]
+  → Retour de l'utilisateur existant
+  → Connexion automatique
+
+Cas B : Pas d'utilisateur trouvé
+  → Passage à l'étape 3
+
+
+ÉTAPE 3 : Création du nouvel utilisateur
+-----------------------------------------
+Query SQL :
+  INSERT INTO users (
+    device_id,
+    apple_user_id,
+    full_name,
+    age,
+    phone_number,
+    verified,
+    created_at
+  ) VALUES (
+    'android_abc123',
+    NULL,
+    'Jean Dupont',
+    25,
+    '+33 6 12 34 56 78',
+    TRUE,
+    NOW()
+  )
+
+Résultat : ID du nouvel utilisateur (ex: 42)
+
+
+ÉTAPE 4 : Réponse au frontend
+------------------------------
+Le backend retourne HTTP 200 avec :
+{
+  "id": 42,
+  "device_id": "android_abc123",
+  "apple_user_id": null,
+  "full_name": "Jean Dupont",
+  "age": 25,
+  "phone_number": "+33 6 12 34 56 78",
+  "verified": true,
+  "created_at": "2025-11-09T14:30:00Z"
+}
+
+
+================================================================================
+4. SAUVEGARDE LOCALE
+================================================================================
+
+Fichier : frontend_mobile/src/services/storageService.ts
+
+Le frontend sauvegarde les données dans le stockage local du téléphone :
+
+await storageService.saveUser(user)
+await storageService.setOnboardingCompleted()
+
+Fichiers créés :
+  - /data/local/user.json → Informations utilisateur
+  - /data/local/onboarding.json → Flag "inscription terminée"
+
+Contenu de user.json :
+{
+  "id": 42,
+  "device_id": "android_abc123",
+  "full_name": "Jean Dupont",
+  "age": 25,
+  "phone_number": "+33 6 12 34 56 78",
+  "verified": true,
+  "created_at": "2025-11-09T14:30:00Z"
+}
+
+
+================================================================================
+5. RECONNEXION AUTOMATIQUE
+================================================================================
+
+Au prochain lancement de l'application :
+
+ÉTAPE 1 : Lecture du stockage local
+------------------------------------
+const savedUser = await storageService.getUser()
+
+ÉTAPE 2 : Décision
+------------------
+Si savedUser existe :
+  → L'utilisateur est déjà inscrit
+  → Connexion automatique
+  → Navigation vers l'écran d'urgence
+  → PAS de réinscription nécessaire
+
+Si savedUser n'existe pas :
+  → Première utilisation
+  → Navigation vers l'écran d'inscription
+
+
+================================================================================
+6. SYSTÈME D'IDENTIFICATION UNIQUE
+================================================================================
+
+IDENTIFIANTS UTILISÉS
+---------------------
+
+┌─────────────────┬──────────┬────────────┬────────────────────────────┐
+│ Identifiant     │ Platform │ Permanence │ Description                │
+├─────────────────┼──────────┼────────────┼────────────────────────────┤
+│ device_id       │ Android  │ ★★★★★      │ Android ID (matériel)      │
+│ (Android ID)    │          │ Permanent  │ Ne change jamais           │
+│                 │          │            │ sauf reset usine           │
+├─────────────────┼──────────┼────────────┼────────────────────────────┤
+│ device_id       │ iOS      │ ★★         │ IDFV (Identifier For       │
+│ (IDFV)          │          │ Semi-perm. │ Vendor) Change si app      │
+│                 │          │            │ réinstallée                │
+├─────────────────┼──────────┼────────────┼────────────────────────────┤
+│ apple_user_id   │ iOS      │ ★★★★★★     │ Sign in with Apple         │
+│                 │          │ Permanent  │ Lié au compte Apple        │
+│                 │          │            │ Impossible à contourner    │
+└─────────────────┴──────────┴────────────┴────────────────────────────┘
+
+
+PROTECTION ANTI-ABUS
+--------------------
+
+Scénario : Un utilisateur banni essaie de se réinscrire
+
+1. L'utilisateur Jean a été banni pour faux signalement
+   → Table banned_devices contient :
+      device_id = "android_abc123"
+      reason = "Canulars répétés"
+      banned_at = "2025-11-08T10:00:00Z"
+
+2. Jean supprime l'application et la réinstalle
+
+3. Jean remplit le formulaire d'inscription
+
+4. L'app récupère device_id = "android_abc123" (MÊME ID)
+
+5. POST /users envoyé au backend
+
+6. Backend vérifie banned_devices
+   → device_id "android_abc123" trouvé !
+
+7. → Retour HTTP 403
+   → Message : "Votre compte a été banni définitivement"
+   → Jean ne peut PAS se réinscrire ✅
+
+
+Même si Jean essaie de :
+  - Réinstaller l'app → device_id reste le même
+  - Reset de l'app → device_id reste le même
+  - Sur Android : Seul un reset usine changerait le device_id
+  - Sur iOS avec Apple ID : IMPOSSIBLE de contourner (lié au compte Apple)
+
+
+================================================================================
+7. SCHÉMA DU FLUX COMPLET
+================================================================================
+
+┌─────────────────────────────────────────────────────────┐
+│  UTILISATEUR (App Mobile)                               │
+├─────────────────────────────────────────────────────────┤
+│                                                          │
+│  1. Lance l'app                                         │
+│  2. Clique "Commencer"                                  │
+│  3. Remplit le formulaire:                              │
+│     - Nom: Jean Dupont                                  │
+│     - Âge: 25                                           │
+│     - Téléphone: +33 6 12 34 56 78                      │
+│  4. Clique "Créer mon compte"                           │
+│                                                          │
+└────────────────┬────────────────────────────────────────┘
+                 │
+                 │ [Récupération device_id]
+                 │ device_id = "android_abc123"
+                 │
+                 ▼
+┌─────────────────────────────────────────────────────────┐
+│  FRONTEND (cardService.ts)                              │
+├─────────────────────────────────────────────────────────┤
+│                                                          │
+│  POST /users                                            │
+│  {                                                       │
+│    "device_id": "android_abc123",                       │
+│    "full_name": "Jean Dupont",                          │
+│    "age": 25,                                           │
+│    "phone_number": "+33 6 12 34 56 78",                 │
+│    "verified": true                                     │
+│  }                                                       │
+│                                                          │
+└────────────────┬────────────────────────────────────────┘
+                 │
+                 │ [Requête HTTP]
+                 │
+                 ▼
+┌─────────────────────────────────────────────────────────┐
+│  BACKEND (main.py)                                      │
+├─────────────────────────────────────────────────────────┤
+│                                                          │
+│  1. Vérifier si banni?                                  │
+│     → SELECT FROM banned_devices                        │
+│     → Non ✓                                             │
+│                                                          │
+│  2. Utilisateur existant?                               │
+│     → SELECT FROM users WHERE device_id = ...          │
+│     → Non                                               │
+│                                                          │
+│  3. Créer nouvel utilisateur                            │
+│     INSERT INTO users (...)                             │
+│     → User ID: 42                                       │
+│                                                          │
+│  4. Retourner utilisateur créé                          │
+│                                                          │
+└────────────────┬────────────────────────────────────────┘
+                 │
+                 │ [Réponse JSON]
+                 │
+                 ▼
+┌─────────────────────────────────────────────────────────┐
+│  DATABASE (Supabase PostgreSQL)                         │
+├─────────────────────────────────────────────────────────┤
+│                                                          │
+│  Table: users                                            │
+│  ┌────┬───────────────┬──────────┬─────┬──────────────┐ │
+│  │ id │   device_id   │   name   │ age │    phone     │ │
+│  ├────┼───────────────┼──────────┼─────┼──────────────┤ │
+│  │ 42 │android_abc123 │ Jean D.  │ 25  │ +33 6 12...  │ │
+│  └────┴───────────────┴──────────┴─────┴──────────────┘ │
+│                                                          │
+└────────────────┬────────────────────────────────────────┘
+                 │
+                 │ [User créé avec succès]
+                 │
+                 ▼
+┌─────────────────────────────────────────────────────────┐
+│  FRONTEND (Sauvegarde locale)                           │
+├─────────────────────────────────────────────────────────┤
+│                                                          │
+│  storageService.saveUser(user)                          │
+│  storageService.setOnboardingCompleted()                │
+│                                                          │
+│  → Fichier: /data/local/user.json                      │
+│  → Fichier: /data/local/onboarding.json                │
+│                                                          │
+└────────────────┬────────────────────────────────────────┘
+                 │
+                 │ [Navigation]
+                 │
+                 ▼
+┌─────────────────────────────────────────────────────────┐
+│  ÉCRAN D'URGENCE                                        │
+├─────────────────────────────────────────────────────────┤
+│                                                          │
+│  ✅ Inscription réussie !                               │
+│                                                          │
+│  Vous pouvez maintenant utiliser l'application          │
+│                                                          │
+│  [Bouton rouge: DÉCLARER UNE URGENCE]                   │
+│                                                          │
+└─────────────────────────────────────────────────────────┘
+
+
+================================================================================
+8. CAS PARTICULIERS
+================================================================================
+
+CAS 1 : Utilisateur qui relance l'app (déjà inscrit)
+-----------------------------------------------------
+1. Jean ouvre l'application
+2. L'app lit /data/local/user.json
+3. user.json existe avec id=42
+4. → Connexion automatique
+5. → Navigation directe vers l'écran d'urgence
+6. → PAS d'écran d'inscription
+
+
+CAS 2 : Utilisateur qui change de téléphone
+--------------------------------------------
+1. Jean avait l'app sur son ancien téléphone (device_id = "android_abc123")
+2. Jean achète un nouveau téléphone (device_id = "android_xyz789")
+3. Jean télécharge l'app sur le nouveau téléphone
+4. → Nouveau device_id détecté
+5. → Nouvel utilisateur créé en base de données (id=43)
+6. → L'ancien compte (id=42) reste en base avec l'ancien device_id
+
+Note : Sur iOS avec Sign in with Apple, Jean pourrait retrouver son compte
+       grâce à son apple_user_id qui reste le même.
+
+
+CAS 3 : Utilisateur iOS avec Sign in with Apple
+------------------------------------------------
+1. Jean a un iPhone et lance Auxilium
+2. L'app demande "Se connecter avec Apple"
+3. Jean confirme avec Face ID/Touch ID
+4. apple_user_id = "001234.abc456def789.1234"
+5. Compte créé avec cet Apple ID
+
+Avantage :
+  - Si Jean change d'iPhone plus tard
+  - Et qu'il utilise le même compte Apple
+  - → Il retrouve automatiquement son compte Auxilium
+  - Grâce à l'apple_user_id qui reste identique
+
+
+CAS 4 : Utilisateur banni qui tente de se réinscrire
+-----------------------------------------------------
+1. Jean a fait plusieurs faux signalements
+2. Un pompier l'a banni via le dashboard
+3. Table banned_devices contient :
+   - device_id = "android_abc123"
+   - reason = "Canulars répétés"
+   - banned_at = "2025-11-08"
+
+4. Jean supprime l'application
+5. Jean réinstalle l'application
+6. device_id reste "android_abc123" (permanent sur Android)
+7. Jean remplit le formulaire d'inscription
+8. POST /users envoyé
+9. Backend détecte device_id dans banned_devices
+10. → HTTP 403 retourné
+11. → Message affiché :
+    "Votre compte a été banni définitivement pour abus du service.
+     Contactez le support si vous pensez qu'il s'agit d'une erreur."
+12. → Jean ne peut PAS créer de compte ✅
+
+
+CAS 5 : Utilisateur qui met à jour ses informations
+----------------------------------------------------
+1. Jean s'était inscrit avec :
+   - Nom : "Jean"
+   - Âge : 25
+   - Téléphone : "06 12 34 56 78"
+
+2. Jean réinstalle l'app ou efface ses données locales
+3. Jean se réinscrit avec :
+   - Nom : "Jean Dupont" (plus complet)
+   - Âge : 26 (anniversaire)
+   - Téléphone : "+33 6 12 34 56 78" (format international)
+
+4. Backend détecte device_id existant (même appareil)
+5. → Mise à jour des informations :
+   UPDATE users SET
+     full_name = 'Jean Dupont',
+     age = 26,
+     phone_number = '+33 6 12 34 56 78'
+   WHERE device_id = 'android_abc123'
+
+6. → Retour de l'utilisateur avec infos mises à jour
+7. → Connexion automatique avec nouvelles infos
+
+
+================================================================================
+9. UTILISATION DES DONNÉES PAR LES POMPIERS
+================================================================================
+
+Quand un utilisateur déclenche une urgence :
+
+ÉTAPE 1 : Création de la session d'urgence
+-------------------------------------------
+L'utilisateur clique sur "DÉCLARER UNE URGENCE"
+→ Création d'une emergency_session avec user_id = 42
+
+
+ÉTAPE 2 : Pompier prend en charge l'appel
+------------------------------------------
+Le pompier voit la session dans le dashboard et clique sur "Prendre en charge"
+→ Démarrage d'un appel vidéo
+
+
+ÉTAPE 3 : Affichage des informations utilisateur
+-------------------------------------------------
+Dans VideoCallModal.tsx (dashboard pompier) :
+
+Le dashboard récupère automatiquement :
+1. GET /emergency-sessions/{session_id}
+   → Retourne user_id = 42
+
+2. GET /users/42
+   → Retourne les infos complètes :
+   {
+     "id": 42,
+     "full_name": "Jean Dupont",
+     "age": 25,
+     "phone_number": "+33 6 12 34 56 78"
+   }
+
+3. Affichage dans le header de l'appel vidéo :
+   ┌─────────────────────────────────────┐
+   │ Appel d'urgence #123                │
+   │ ● En ligne - 01:23                  │
+   │                                     │
+   │ Informations de la victime          │
+   │ 👤 Jean Dupont                      │
+   │ 🎂 25 ans                           │
+   │ 📞 +33 6 12 34 56 78               │
+   └─────────────────────────────────────┘
+
+
+AVANTAGES POUR LES POMPIERS
+----------------------------
+✓ Informations immédiates dès le début de l'appel
+✓ Pas besoin de demander nom, âge, téléphone
+✓ Gain de temps précieux en situation d'urgence
+✓ Possibilité de rappeler la victime si coupure
+✓ Identification claire de la personne en détresse
+
+
+================================================================================
+10. FICHIERS IMPLIQUÉS
+================================================================================
+
+FRONTEND MOBILE
+---------------
+📁 frontend_mobile/auxilium_mobile/src/
+
+  screens/Loginscreen.tsx
+    → Écran d'inscription avec formulaire
+    → Validation des données
+    → Appel à cardService.createUser()
+
+  services/cardService.ts
+    → Fonction createUser()
+    → Récupération device_id
+    → Authentification Apple (iOS)
+    → Appel POST /users
+
+  services/deviceIdService.ts
+    → Récupération du device_id unique
+    → Android ID (Android)
+    → IDFV (iOS)
+
+  services/appleAuthService.ts
+    → Sign in with Apple (iOS uniquement)
+    → Récupération apple_user_id
+
+  services/storageService.ts
+    → Sauvegarde locale user.json
+    → Sauvegarde locale onboarding.json
+    → Lecture au redémarrage de l'app
+
+  contexts/AuthContext.tsx
+    → Gestion de l'état d'authentification
+    → Fonction login()
+
+
+FRONTEND WEB (Dashboard pompiers)
+----------------------------------
+📁 frontend_web/auxilium_web/
+
+  components/VideoCallModal.tsx
+    → Affichage des informations utilisateur pendant l'appel
+    → Fetch GET /emergency-sessions/{session_id}
+    → Fetch GET /users/{user_id}
+    → Affichage nom, âge, téléphone dans le header
+
+
+BACKEND
+-------
+📁 backend/
+
+  main.py
+    → Route POST /users (création/connexion)
+    → Route GET /users/{user_id} (récupération infos)
+    → Vérification banned_devices
+    → Logique utilisateur existant vs nouveau
+
+  models.py
+    → Modèle User avec champs :
+      - device_id
+      - apple_user_id
+      - full_name
+      - age
+      - phone_number
+      - verified
+    → Modèle BannedDevice
+
+  schemas.py
+    → UserCreate (validation données entrantes)
+    → UserResponse (format données sortantes)
+
+  migration_add_personal_info.py
+    → Script de migration SQL
+    → Ajout des colonnes full_name, age, phone_number
+
+
+BASE DE DONNÉES
+---------------
+📊 Supabase PostgreSQL
+
+  Table: users
+    - id (INTEGER, PRIMARY KEY)
+    - device_id (TEXT, INDEX)
+    - apple_user_id (TEXT, UNIQUE, INDEX)
+    - full_name (TEXT)
+    - age (INTEGER)
+    - phone_number (TEXT)
+    - verified (BOOLEAN)
+    - created_at (TIMESTAMP)
+
+  Table: banned_devices
+    - id (INTEGER, PRIMARY KEY)
+    - device_id (TEXT, INDEX)
+    - apple_user_id (TEXT, INDEX)
+    - user_id (INTEGER, FK → users.id)
+    - reason (TEXT)
+    - firefighter_id (INTEGER)
+    - banned_at (TIMESTAMP)
+
+
+================================================================================
+11. SÉCURITÉ ET CONFIDENTIALITÉ
+================================================================================
+
+DONNÉES COLLECTÉES
+------------------
+- Nom complet (ex: "Jean Dupont")
+- Âge (ex: 25)
+- Numéro de téléphone (ex: "+33 6 12 34 56 78")
+- Device ID (identifiant appareil)
+- Apple User ID (iOS uniquement, si Sign in with Apple)
+
+STOCKAGE
+--------
+- Base de données : Supabase (PostgreSQL chiffré)
+- Stockage local : Fichiers JSON sur l'appareil
+- Transmission : HTTPS (chiffrement SSL/TLS)
+
+UTILISATION
+-----------
+Les données sont utilisées UNIQUEMENT pour :
+1. Identification de l'utilisateur lors des urgences
+2. Communication avec les services de secours
+3. Historique des interventions
+4. Blocage des utilisateurs malveillants
+
+NON-UTILISATION
+---------------
+Les données ne sont JAMAIS :
+- Vendues à des tiers
+- Utilisées pour de la publicité
+- Partagées en dehors du système d'urgence
+- Utilisées à des fins commerciales
+
+GDPR / RGPD
+-----------
+Conformité RGPD :
+- Données collectées avec consentement (inscription volontaire)
+- Finalité claire : Urgences et secours
+- Minimisation : Uniquement les données nécessaires
+- Droit à l'effacement : Possible via contact support
+- Sécurité : Chiffrement et protection des données
+
+
+================================================================================
+12. QUESTIONS FRÉQUENTES
+================================================================================
+
+Q1: Que se passe-t-il si je change de téléphone ?
+R : Vous devrez vous réinscrire sur le nouveau téléphone car le device_id
+    est différent. Sur iOS avec Sign in with Apple, vous pourriez retrouver
+    votre compte si vous utilisez le même compte Apple.
+
+Q2: Puis-je changer mes informations après inscription ?
+R : Oui, si vous supprimez les données de l'app et vous réinscrivez avec
+    le même téléphone, vos nouvelles informations remplaceront les anciennes.
+
+Q3: Mes données sont-elles sécurisées ?
+R : Oui, toutes les données sont chiffrées en transit (HTTPS) et au repos
+    (base de données Supabase chiffrée). Seuls vous et les pompiers lors
+    d'une urgence peuvent voir vos informations.
+
+Q4: Que se passe-t-il si je suis banni par erreur ?
+R : Vous devez contacter le support pour contester le bannissement. Un
+    administrateur pourra débloquer votre compte après vérification.
+
+Q5: Puis-je utiliser l'app sans Sign in with Apple sur iOS ?
+R : Non, Sign in with Apple est obligatoire sur iOS pour garantir une
+    identification fiable et éviter les abus.
+
+Q6: L'app fonctionne-t-elle sans connexion internet ?
+R : Non, l'inscription nécessite une connexion internet pour créer le
+    compte et vérifier que vous n'êtes pas banni.
+
+Q7: Combien de temps mes données sont-elles conservées ?
+R : Vos données sont conservées tant que vous utilisez l'application.
+    En cas d'inactivité prolongée, elles peuvent être archivées ou
+    supprimées selon la politique de rétention.
+
+
+================================================================================
+FIN DU DOCUMENT
+================================================================================
+
+Pour toute question ou suggestion d'amélioration, contactez l'équipe
+de développement Auxilium.
+
+Document créé le : 2025-11-09
+Dernière mise à jour : 2025-11-09
+Version : 2.0

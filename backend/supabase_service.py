@@ -22,28 +22,34 @@ class SupabaseService:
     async def upload_photo(self, file_content: bytes, filename: str) -> str:
         """Upload une photo vers Supabase Storage"""
         try:
-            # Créer le bucket s'il n'existe pas
-            try:
-                self.supabase.storage.create_bucket("emergencies")
-            except Exception:
-                pass  # Le bucket existe déjà
+            bucket_name = "emergencies"
+            
+            print(f"Upload photo vers Supabase: {filename} ({len(file_content)} bytes)")
             
             # Upload du fichier
-            result = self.supabase.storage.from_("emergencies").upload(
+            result = self.supabase.storage.from_(bucket_name).upload(
                 filename, 
                 file_content,
                 file_options={"content-type": "image/jpeg"}
             )
             
+            print(f"Resultat upload: {result}")
+            
             # Vérifier le résultat (API Supabase v2)
             if hasattr(result, 'error') and result.error:
+                print(f"Erreur dans result: {result.error}")
                 raise Exception(f"Erreur upload photo: {result.error}")
             
             # Retourner l'URL publique
-            return f"{self.url}/storage/v1/object/public/emergencies/{filename}"
+            url = f"{self.url}/storage/v1/object/public/{bucket_name}/{filename}"
+            print(f"URL publique: {url}")
+            
+            return url
             
         except Exception as e:
             print(f"Erreur upload photo: {e}")
+            import traceback
+            traceback.print_exc()
             raise e
     
     async def upload_audio(self, file_content: bytes, filename: str) -> str:

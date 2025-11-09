@@ -1,12 +1,15 @@
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
-sqlalchemy==2.0.23
-psycopg2-binary==2.9.9
-python-dotenv==1.0.0
-pydantic==2.5.0
-pydantic[email]==2.5.0
-python-multipart==0.0.6
-email-validator==2.1.0
-requests==2.31.0
-supabase==2.22.1
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+python-dotenv==1.0.1
+pydantic==2.11.7
+pydantic[email]==2.11.7
+python-multipart==0.0.20
+email-validator==2.2.0
+requests==2.32.3
+supabase==2.24.0
+pyjwt[crypto]==2.10.1
+passlib[bcrypt]==1.7.4
+httpx[http2]==0.28.1
 

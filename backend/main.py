@@ -1,23 +1,63 @@
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_, text
 import os
 from dotenv import load_dotenv
 from pathlib import Path
 from typing import Optional
-from pyngrok import ngrok
+from datetime import datetime, timedelta
+import jwt
+from passlib.context import CryptContext
 
 from database import get_db, engine, Base
 from models import *  # Importe tous les modèles
-from schemas import UserCreate, UserResponse
+from schemas import UserCreate, UserResponse, FirefighterLogin, TokenResponse, EmergencySessionCreate, BanDeviceRequest, BannedDeviceResponse
 from ia_client import analyze_emergency_with_ai, test_ia_connection
 from supabase_service import supabase_service
 from audio_transcription import audio_transcription_service
+from webrtc_signaling import signaling_server, handle_firefighter_websocket, handle_user_websocket
 
 # Charger les variables d'environnement depuis config.env (même dossier)
 load_dotenv(Path(__file__).with_name("config.env"))
+
+# Configuration pour l'authentification
+SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-here")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+# Configuration pour le hachage des mots de passe (SHA-256 pour les tests)
+import hashlib
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Vérifier un mot de passe"""
+    return hashlib.sha256(plain_password.encode()).hexdigest() == hashed_password
+
+def get_password_hash(password: str) -> str:
+    """Hacher un mot de passe"""
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
+    """Créer un token d'accès JWT"""
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
+    else:
+        expire = datetime.utcnow() + timedelta(minutes=15)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+def authenticate_firefighter(db: Session, email: str, password: str):
+    """Authentifier un pompier"""
+    firefighter = db.query(Firefighter).filter(Firefighter.email == email).first()
+    if not firefighter:
+        return False
+    if not verify_password(password, firefighter.password_hash):
+        return False
+    return firefighter
 
 # Créer les tables de la base de données
 Base.metadata.create_all(bind=engine)
@@ -39,19 +79,22 @@ async def startup_event():
         print("Serveur IA non disponible. Les analyses IA ne fonctionneront pas.")
     
     # Configuration ngrok pour exposer le backend
-    try:
-        ngrok_token = os.getenv("NGROK_AUTH_TOKEN")
-        if ngrok_token:
-            ngrok.set_auth_token(ngrok_token)
-            public_url = ngrok.connect(8002)
-            # Stocker l'URL ngrok dans une variable d'environnement
-            os.environ["NGROK_PUBLIC_URL"] = str(public_url)
-            print(f"Backend expose via ngrok: {public_url}")
-            print(f"URL publique pour Colab: {public_url}")
-        else:
-            print("Token ngrok non configure")
-    except Exception as e:
-        print(f"Erreur configuration ngrok: {e}")
+    # DESACTIVE : Utilisation du reseau local uniquement
+    # Decommentez si vous avez besoin d'exposer le backend publiquement
+    # try:
+    #     ngrok_token = os.getenv("NGROK_AUTH_TOKEN")
+    #     if ngrok_token:
+    #         ngrok.set_auth_token(ngrok_token)
+    #         public_url = ngrok.connect(8002)
+    #         # Stocker l'URL ngrok dans une variable d'environnement
+    #         os.environ["NGROK_PUBLIC_URL"] = str(public_url)
+    #         print(f"Backend expose via ngrok: {public_url}")
+    #         print(f"URL publique pour Colab: {public_url}")
+    #     else:
+    #         print("Token ngrok non configure")
+    # except Exception as e:
+    #     print(f"Erreur configuration ngrok: {e}")
+    print(f"Backend demarre en mode LOCAL sur http://192.168.1.5:8002")
 
 # Configuration CORS pour permettre les requêtes depuis votre app React Native
 app.add_middleware(
@@ -85,7 +128,7 @@ async def root():
 async def health_check(db: Session = Depends(get_db)):
     try:
         # Test simple de connexion à la base de données
-        db.execute("SELECT 1")
+        db.execute(text("SELECT 1"))
         return {"status": "healthy", "database": "connected"}
     except Exception as e:
         return {"status": "unhealthy", "database": "disconnected", "error": str(e)}
@@ -94,11 +137,35 @@ async def health_check(db: Session = Depends(get_db)):
 @app.get("/test-db")
 async def test_database(db: Session = Depends(get_db)):
     try:
-        result = db.execute("SELECT version()")
+        result = db.execute(text("SELECT version()"))
         version = result.fetchone()[0]
         return {"message": "Connexion Supabase réussie !", "postgres_version": version}
     except Exception as e:
         return {"error": f"Erreur de connexion: {str(e)}"}
+
+# Route pour tester Supabase Storage
+@app.get("/test-supabase")
+async def test_supabase_storage():
+    """Tester la connexion à Supabase Storage"""
+    try:
+        from supabase_service import supabase_service
+        
+        # Tester l'accès au client Supabase
+        url = supabase_service.url
+        has_service_key = bool(supabase_service.service_key)
+        
+        # Tester l'accès aux buckets
+        buckets = supabase_service.supabase.storage.list_buckets()
+        
+        return {
+            "status": "ok",
+            "supabase_url": url,
+            "service_key_configured": has_service_key,
+            "buckets": [b.name for b in buckets] if buckets else []
+        }
+    except Exception as e:
+        import traceback
+        return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
 
 # Routes pour tester les modèles
 @app.get("/models/info")
@@ -106,12 +173,46 @@ async def models_info():
     """Informations sur les modèles disponibles"""
     return {
         "models": [
-            "User", "Operator", "EmergencySession", 
+            "User", "Operator", "Firefighter", "EmergencySession", 
             "SessionUpdate", "Location", "AILog", "Call"
         ],
         "session_statuses": [status.value for status in SessionStatus],
         "description": "Modèles de données pour l'application d'urgence"
     }
+
+# Endpoint d'authentification pour les pompiers
+@app.post("/auth/login", response_model=TokenResponse)
+async def login_firefighter(login_data: FirefighterLogin, db: Session = Depends(get_db)):
+    """Authentification des pompiers"""
+    firefighter = authenticate_firefighter(db, login_data.email, login_data.password)
+    if not firefighter:
+        raise HTTPException(
+            status_code=401,
+            detail="Email ou mot de passe incorrect",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    if not firefighter.is_active:
+        raise HTTPException(
+            status_code=401,
+            detail="Compte désactivé",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": firefighter.email, "firefighter_id": firefighter.id},
+        expires_delta=access_token_expires
+    )
+    
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        firefighter_id=firefighter.id,
+        firefighter_name=firefighter.name,
+        firefighter_rank=firefighter.rank,
+        firefighter_station=firefighter.station
+    )
 
 @app.get("/users")
 async def get_users(db: Session = Depends(get_db)):
@@ -140,36 +241,291 @@ async def get_emergency_sessions(db: Session = Depends(get_db)):
     except Exception as e:
         return {"error": f"Erreur lors de la récupération des sessions: {str(e)}"}
 
+@app.get("/emergency-sessions/validated")
+async def get_validated_emergency_sessions(db: Session = Depends(get_db)):
+    """Récupérer les sessions d'urgence validées par l'IA (status = a_affecter ou en_cours_appel)"""
+    try:
+        sessions = db.query(EmergencySession).filter(
+            EmergencySession.status.in_([SessionStatus.a_affecter, SessionStatus.en_cours_appel, SessionStatus.en_suivi])
+        ).order_by(EmergencySession.created_at.desc()).all()
+
+        result = []
+        for s in sessions:
+            result.append({
+                "id": s.id,
+                "user_id": s.user_id,
+                "status": s.status.value if s.status else None,
+                "photo_url": s.photo_url,
+                "audio_url": s.audio_url,
+                "transcript": s.transcript,
+                "ia_result": s.ia_result,
+                "ia_reason": s.ia_reason,
+                "location_lat": s.location_lat,
+                "location_lng": s.location_lng,
+                "address": s.address,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "updated_at": s.updated_at.isoformat() if s.updated_at else None
+            })
+
+        return {"success": True, "sessions": result, "count": len(result)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la récupération des sessions: {str(e)}")
+
+@app.put("/emergency-sessions/{session_id}/status")
+async def update_session_status(
+    session_id: int,
+    status: str = Form(...),
+    firefighter_id: Optional[int] = Form(None),
+    db: Session = Depends(get_db)
+):
+    """Mettre à jour le statut d'une session d'urgence"""
+    try:
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Valider le statut
+        valid_statuses = ["en_attente", "a_affecter", "en_cours_appel", "en_suivi", "cloture"]
+        if status not in valid_statuses:
+            raise HTTPException(status_code=400, detail=f"Statut invalide. Valeurs acceptées: {valid_statuses}")
+
+        print(f"🔄 Mise à jour session {session_id}: {status}")
+
+        # Mettre à jour le statut
+        session.status = SessionStatus[status]
+
+        # Si un pompier prend en charge, on peut créer un Call (SANS le Call pour éviter erreur FK)
+        # NOTE: operator_id attend un Operator, pas un Firefighter
+        # On ne crée plus le Call ici pour éviter les erreurs de clé étrangère
+        if status == "en_cours_appel" and firefighter_id:
+            print(f"✅ Pompier {firefighter_id} a accepté la session {session_id}")
+            # Optionnel: stocker le firefighter_id dans un autre champ si besoin
+
+        db.commit()
+        db.refresh(session)
+
+        print(f"✅ Session {session_id} mise à jour: {session.status.value}")
+
+        # Notifier tous les pompiers connectés du changement de statut
+        try:
+            import asyncio
+            asyncio.create_task(
+                signaling_server.broadcast_emergency_status_change(
+                    session_id=session_id,
+                    new_status=status,
+                    firefighter_id=firefighter_id
+                )
+            )
+            print(f"📢 Notification broadcast envoyée aux pompiers")
+        except Exception as e:
+            print(f"⚠️ Erreur notification broadcast: {e}")
+
+        return {
+            "success": True,
+            "message": f"Statut mis à jour: {status}",
+            "session": {
+                "id": session.id,
+                "status": session.status.value,
+                "updated_at": session.updated_at.isoformat() if session.updated_at else None
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur mise à jour session {session_id}: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la mise à jour: {str(e)}")
+
+@app.get("/emergency-sessions/{session_id}/details")
+async def get_session_details(session_id: int, db: Session = Depends(get_db)):
+    """Récupérer tous les détails d'une session d'urgence"""
+    try:
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        return {
+            "success": True,
+            "session": {
+                "id": session.id,
+                "user_id": session.user_id,
+                "operator_id": session.operator_id,
+                "status": session.status.value if session.status else None,
+                "photo_url": session.photo_url,
+                "audio_url": session.audio_url,
+                "transcript": session.transcript,
+                "ia_result": session.ia_result,
+                "ia_reason": session.ia_reason,
+                "location_lat": session.location_lat,
+                "location_lng": session.location_lng,
+                "address": session.address,
+                "created_at": session.created_at.isoformat() if session.created_at else None,
+                "updated_at": session.updated_at.isoformat() if session.updated_at else None,
+                "closed_at": session.closed_at.isoformat() if session.closed_at else None
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
+
 # Routes pour la gestion des utilisateurs
 @app.post("/users", response_model=UserResponse)
 async def create_user(user_data: UserCreate, db: Session = Depends(get_db)):
     """Créer un nouvel utilisateur"""
     try:
-        # Vérifier si l'utilisateur existe déjà
-        existing_user = db.query(User).filter(User.device_id == user_data.device_id).first()
-        if existing_user:
-            raise HTTPException(status_code=400, detail="Un utilisateur avec ce device_id existe déjà")
-        
-        # Créer le nouvel utilisateur
+        # Vérification: Au moins apple_user_id OU device_id doit être fourni
+        if not user_data.apple_user_id and not user_data.device_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Au moins apple_user_id (iOS) ou device_id (Android) doit être fourni"
+            )
+
+        # 🚫 VÉRIFICATION 1: Device ID ou Apple User ID banni ?
+        ban_filters = []
+        if user_data.device_id:
+            ban_filters.append(BannedDevice.device_id == user_data.device_id)
+        if user_data.apple_user_id:
+            ban_filters.append(BannedDevice.apple_user_id == user_data.apple_user_id)
+
+        if ban_filters:
+            banned_device = db.query(BannedDevice).filter(
+                or_(*ban_filters)
+            ).first()
+
+            if banned_device:
+                print(f"🚫 Tentative de création avec identifiant banni")
+                if banned_device.device_id:
+                    print(f"   Device ID banni: {banned_device.device_id}")
+                if banned_device.apple_user_id:
+                    print(f"   Apple User ID banni: {banned_device.apple_user_id}")
+                print(f"   Raison: {banned_device.reason}")
+                print(f"   Banni le: {banned_device.banned_at}")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Votre compte a été banni définitivement pour abus du service. Contactez le support si vous pensez qu'il s'agit d'une erreur."
+                )
+
+        # ✅ VÉRIFICATION 2: Utilisateur existe déjà ?
+        # Vérifier par apple_user_id (prioritaire sur iOS) ou par device_id
+        existing_user = None
+        if user_data.apple_user_id:
+            existing_user = db.query(User).filter(User.apple_user_id == user_data.apple_user_id).first()
+            if existing_user:
+                # Mettre à jour les informations personnelles si fournies
+                updated = False
+                if user_data.full_name and user_data.full_name != existing_user.full_name:
+                    existing_user.full_name = user_data.full_name
+                    updated = True
+                if user_data.age and user_data.age != existing_user.age:
+                    existing_user.age = user_data.age
+                    updated = True
+                if user_data.phone_number and user_data.phone_number != existing_user.phone_number:
+                    existing_user.phone_number = user_data.phone_number
+                    updated = True
+                if updated:
+                    db.commit()
+                    print(f"✅ Informations personnelles mises à jour pour l'utilisateur: {existing_user.id}")
+                else:
+                    print(f"✅ Apple User ID existant trouvé, retour de l'utilisateur: {existing_user.id}")
+                return existing_user
+
+        if not existing_user and user_data.device_id:
+            existing_user = db.query(User).filter(User.device_id == user_data.device_id).first()
+            if existing_user:
+                # Mettre à jour les informations si fournies
+                updated = False
+                # Si l'utilisateur fournit maintenant un apple_user_id, le mettre à jour
+                if user_data.apple_user_id and not existing_user.apple_user_id:
+                    existing_user.apple_user_id = user_data.apple_user_id
+                    updated = True
+                # Mettre à jour les informations personnelles si fournies
+                if user_data.full_name and user_data.full_name != existing_user.full_name:
+                    existing_user.full_name = user_data.full_name
+                    updated = True
+                if user_data.age and user_data.age != existing_user.age:
+                    existing_user.age = user_data.age
+                    updated = True
+                if user_data.phone_number and user_data.phone_number != existing_user.phone_number:
+                    existing_user.phone_number = user_data.phone_number
+                    updated = True
+                if updated:
+                    db.commit()
+                    print(f"✅ Informations mises à jour pour l'utilisateur: {existing_user.id}")
+                else:
+                    print(f"✅ Device ID existant trouvé, retour de l'utilisateur: {existing_user.id}")
+                return existing_user
+
+        # ✅ CRÉATION du nouvel utilisateur
         db_user = User(
             device_id=user_data.device_id,
+            apple_user_id=user_data.apple_user_id,
             card_recto_url=user_data.card_recto_url,
             card_verso_url=user_data.card_verso_url,
-            verified=user_data.verified
+            verified=user_data.verified,
+            full_name=user_data.full_name,
+            age=user_data.age,
+            phone_number=user_data.phone_number
         )
-        
+
         db.add(db_user)
         db.commit()
         db.refresh(db_user)
-        
+
+        print(f"✅ Nouvel utilisateur créé")
+        if user_data.device_id:
+            print(f"   Device ID: {user_data.device_id}")
+        if user_data.apple_user_id:
+            print(f"   Apple User ID: {user_data.apple_user_id}")
         return db_user
-        
+
     except IntegrityError as e:
         db.rollback()
-        raise HTTPException(status_code=400, detail="Erreur d'intégrité: device_id doit être unique")
+        raise HTTPException(status_code=400, detail="Erreur d'intégrité: les identifiants doivent être uniques")
+    except HTTPException:
+        # Laisser passer les HTTPException (comme le ban)
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Erreur lors de la création de l'utilisateur: {str(e)}")
+
+
+@app.get("/users/{user_id}", response_model=UserResponse)
+async def get_user(user_id: int, db: Session = Depends(get_db)):
+    """Récupérer les informations d'un utilisateur"""
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
+        return user
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
+
+
+@app.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+    """Upload un fichier vers Supabase Storage"""
+    try:
+        content = await file.read()
+        filename = file.filename
+        
+        print(f"Upload fichier: {filename} ({len(content)} bytes)")
+        
+        # Upload vers Supabase Storage
+        url = await supabase_service.upload_photo(content, filename)
+        
+        print(f"Fichier uploade vers Supabase: {url}")
+        
+        return {"success": True, "url": url, "file_url": url}
+    except Exception as e:
+        print(f"Erreur upload Supabase: {e}")
+        import traceback
+        traceback.print_exc()
+        return {"success": False, "error": str(e)}
 
 @app.get("/users/{user_id}", response_model=UserResponse)
 async def get_user(user_id: int, db: Session = Depends(get_db)):
@@ -297,19 +653,41 @@ async def create_emergency_session(
         if ai_result.get("success"):
             result = ai_result.get("result", {})
             session.ia_result = str(result)
-            
+
             # Logique de priorisation basée sur l'IA
-            if result.get("urgence_pompiers"):
+            # Compatibilité avec différents formats IA (urgence_pompiers OU is_emergency)
+            is_urgent = result.get("urgence_pompiers") or result.get("is_emergency")
+
+            if is_urgent:
                 session.status = SessionStatus.a_affecter
-                print(f"URGENCE DETECTEE: {result.get('description', 'Urgence non specifiee')}")
+                print(f"🚨 URGENCE DETECTEE: {result.get('description', 'Urgence non specifiee')}")
+
+                # ⚠️ IMPORTANT: Notifier immédiatement les pompiers connectés
+                try:
+                    emergency_data = {
+                        "id": session.id,
+                        "user_id": session.user_id,
+                        "status": session.status.value,
+                        "photo_url": session.photo_url,
+                        "location_lat": session.location_lat,
+                        "location_lng": session.location_lng,
+                        "transcript": session.transcript,
+                        "ia_result": str(result),
+                        "created_at": session.created_at.isoformat() if session.created_at else None
+                    }
+                    await signaling_server.broadcast_new_emergency(emergency_data)
+                    print(f"✅ Notification envoyée à {len(signaling_server.connected_firefighters)} pompier(s)")
+                except Exception as e:
+                    print(f"⚠️ Erreur notification pompiers: {e}")
+
             else:
                 session.status = SessionStatus.cloture
-                session.ia_reason = result.get("justification", "Analyse IA: Non urgent")
-                print(f"Non urgent: {result.get('justification', 'Aucune urgence detectee')}")
-            
+                session.ia_reason = result.get("justification") or result.get("reasoning") or "Analyse IA: Non urgent"
+                print(f"ℹ️ Non urgent: {session.ia_reason}")
+
             db.commit()
         else:
-            print(f"Erreur IA: {ai_result.get('error', 'Erreur inconnue')}")
+            print(f"❌ Erreur IA: {ai_result.get('error', 'Erreur inconnue')}")
             session.ia_reason = f"Erreur IA: {ai_result.get('error', 'Erreur inconnue')}"
             db.commit()
         
@@ -339,6 +717,65 @@ async def get_ai_result(session_id: int, db: Session = Depends(get_db)):
         "ai_reason": session.ia_reason,
         "status": session.status.value
     }
+
+
+@app.post("/emergency-sessions/simulate")
+async def create_simulated_emergency(
+    session_data: EmergencySessionCreate,
+    db: Session = Depends(get_db)
+):
+    """
+    Créer une urgence fictive pour les tests (sans upload de fichiers)
+    """
+    try:
+        # Créer la session d'urgence avec le statut a_affecter
+        new_session = EmergencySession(
+            user_id=session_data.user_id,
+            status=SessionStatus.a_affecter,  # Directement à affecter pour test
+            photo_url=session_data.photo_url,
+            audio_url=session_data.audio_url,
+            transcript=session_data.transcript,
+            ia_result=session_data.ia_result,
+            location_lat=session_data.location_lat,
+            location_lng=session_data.location_lng,
+            address=session_data.address
+        )
+
+        db.add(new_session)
+        db.commit()
+        db.refresh(new_session)
+
+        print(f"✅ Session simulée créée: ID={new_session.id}")
+
+        # Notifier tous les pompiers connectés
+        emergency_data = {
+            "id": new_session.id,
+            "user_id": new_session.user_id,
+            "status": new_session.status.value,
+            "photo_url": new_session.photo_url,
+            "location_lat": new_session.location_lat,
+            "location_lng": new_session.location_lng,
+            "transcript": new_session.transcript,
+            "ia_result": new_session.ia_result,
+            "created_at": new_session.created_at.isoformat()
+        }
+
+        await signaling_server.broadcast_new_emergency(emergency_data)
+        print(f"🚨 Urgence simulée diffusée à {len(signaling_server.connected_firefighters)} pompier(s)")
+
+        return {
+            "id": new_session.id,
+            "user_id": new_session.user_id,
+            "status": new_session.status.value,
+            "success": True,
+            "message": "Urgence simulée créée avec succès"
+        }
+
+    except Exception as e:
+        print(f"❌ Erreur création urgence simulée: {e}")
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur création urgence simulée: {str(e)}")
+
 
 @app.post("/emergency-sessions/{session_id}/analyze")
 async def reanalyze_session(session_id: int, db: Session = Depends(get_db)):
@@ -384,6 +821,218 @@ async def get_ai_status():
         "ai_available": is_connected,
         "message": "Serveur IA connecté" if is_connected else "Serveur IA non disponible"
     }
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 📞 ENDPOINTS WEBRTC - SIGNALISATION APPELS VIDÉO
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.websocket("/ws/firefighter/{firefighter_id}")
+async def websocket_firefighter(websocket: WebSocket, firefighter_id: int):
+    """
+    WebSocket pour les pompiers
+    Permet de recevoir les nouvelles urgences et gérer les appels vidéo
+    """
+    await handle_firefighter_websocket(websocket, firefighter_id)
+
+@app.websocket("/ws/user/{session_id}/{user_id}")
+async def websocket_user(websocket: WebSocket, session_id: int, user_id: int):
+    """
+    WebSocket pour les utilisateurs (victimes)
+    Permet de gérer l'appel vidéo avec le pompier
+    """
+    await handle_user_websocket(websocket, session_id, user_id)
+
+@app.post("/emergency-sessions/{session_id}/notify")
+async def notify_firefighters_new_emergency(session_id: int, db: Session = Depends(get_db)):
+    """
+    Notifier tous les pompiers connectés d'une nouvelle urgence
+    (Appelé automatiquement quand l'IA valide une urgence)
+    """
+    try:
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        emergency_data = {
+            "id": session.id,
+            "user_id": session.user_id,
+            "status": session.status.value if session.status else None,
+            "photo_url": session.photo_url,
+            "location_lat": session.location_lat,
+            "location_lng": session.location_lng,
+            "transcript": session.transcript,
+            "ia_result": session.ia_result,
+            "created_at": session.created_at.isoformat() if session.created_at else None
+        }
+
+        # Broadcast à tous les pompiers connectés
+        await signaling_server.broadcast_new_emergency(emergency_data)
+
+        return {
+            "success": True,
+            "message": f"Urgence {session_id} diffusée à {len(signaling_server.connected_firefighters)} pompier(s)",
+            "firefighters_notified": len(signaling_server.connected_firefighters)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur notification: {str(e)}")
+
+@app.post("/emergency-sessions/{session_id}/start-call")
+async def start_video_call(
+    session_id: int,
+    firefighter_id: int = Form(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Démarrer un appel vidéo entre un pompier et un utilisateur
+    """
+    try:
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Le statut a déjà été mis à jour par updateSessionStatus avant cet appel
+        # Pas besoin de le changer ici
+
+        # Notifier via WebSocket que le pompier a accepté l'appel
+        # (géré par le handler WebSocket)
+
+        return {
+            "success": True,
+            "message": "Appel vidéo démarré",
+            "session_id": session_id,
+            "firefighter_id": firefighter_id
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur démarrage appel: {str(e)}")
+
+
+@app.post("/emergency-sessions/{session_id}/close")
+async def close_emergency_session(
+    session_id: int,
+    request: dict,
+    db: Session = Depends(get_db)
+):
+    """
+    Clôturer une session d'urgence (terminée par le pompier)
+    """
+    try:
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Mettre à jour le statut à cloture
+        session.status = SessionStatus.cloture
+        session.closed_at = datetime.utcnow()
+        db.commit()
+
+        print(f"✅ Session {session_id} clôturée par pompier {request.get('firefighter_id')}")
+
+        # Notifier l'utilisateur que la session est terminée (via WebSocket si connecté)
+        await signaling_server.notify_session_closed(session_id)
+
+        return {
+            "success": True,
+            "message": "Session clôturée avec succès",
+            "session_id": session_id
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur clôture session: {str(e)}")
+
+
+@app.post("/admin/ban-device")
+async def ban_device(
+    request: BanDeviceRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Bannir définitivement un appareil (device_id) et/ou un compte Apple (apple_user_id)
+    Utilisé par les pompiers pour bannir des utilisateurs malveillants
+    """
+    try:
+        if not request.reason or not request.firefighter_id:
+            raise HTTPException(status_code=400, detail="reason et firefighter_id sont requis")
+
+        if not request.device_id and not request.apple_user_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Au moins device_id ou apple_user_id doit être fourni"
+            )
+
+        # Vérifier si déjà banni
+        ban_filters = []
+        if request.device_id:
+            ban_filters.append(BannedDevice.device_id == request.device_id)
+        if request.apple_user_id:
+            ban_filters.append(BannedDevice.apple_user_id == request.apple_user_id)
+
+        existing_ban = db.query(BannedDevice).filter(or_(*ban_filters)).first()
+        if existing_ban:
+            raise HTTPException(status_code=400, detail="Cet identifiant est déjà banni")
+
+        # Créer le ban
+        banned = BannedDevice(
+            device_id=request.device_id,
+            apple_user_id=request.apple_user_id,
+            user_id=request.user_id,
+            reason=request.reason,
+            firefighter_id=request.firefighter_id,
+            notes=request.notes
+        )
+        db.add(banned)
+        db.commit()
+        db.refresh(banned)
+
+        print(f"🚫 Bannissement effectué par pompier {request.firefighter_id}")
+        if request.device_id:
+            print(f"   Device ID: {request.device_id}")
+        if request.apple_user_id:
+            print(f"   Apple User ID: {request.apple_user_id}")
+        print(f"   Raison: {request.reason}")
+
+        message_parts = []
+        if request.device_id:
+            message_parts.append(f"Device {request.device_id}")
+        if request.apple_user_id:
+            message_parts.append(f"Apple User {request.apple_user_id}")
+
+        return {
+            "success": True,
+            "message": f"{' et '.join(message_parts)} banni(s) définitivement",
+            "device_id": request.device_id,
+            "apple_user_id": request.apple_user_id,
+            "reason": request.reason
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur bannissement: {str(e)}")
+
+
+@app.get("/admin/banned-devices")
+async def get_banned_devices(db: Session = Depends(get_db)):
+    """Lister tous les appareils bannis"""
+    try:
+        banned = db.query(BannedDevice).order_by(BannedDevice.banned_at.desc()).all()
+        return {
+            "banned_devices": [
+                {
+                    "id": b.id,
+                    "device_id": b.device_id,
+                    "user_id": b.user_id,
+                    "reason": b.reason,
+                    "firefighter_id": b.firefighter_id,
+                    "banned_at": b.banned_at.isoformat() if b.banned_at else None,
+                    "notes": b.notes
+                }
+                for b in banned
+            ]
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
+
 
 if __name__ == "__main__":
     import uvicorn

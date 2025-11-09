@@ -1,53 +1,41 @@
-# Fichiers de configuration sensibles
-backend/config.env
-.env
-.env.local
-.env.production
-
-# Clés et tokens
-*.key
-*.pem
-*.p12
-*.pfx
-
-# Logs
-*.log
-logs/
-
-# Dossiers de cache
-node_modules/
+# Caches et fichiers temporaires
 __pycache__/
 *.pyc
 *.pyo
-*.pyd
-.Python
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# Fichiers temporaires
+*.log
 *.tmp
-*.temp
 .DS_Store
 Thumbs.db
-
-# Fichiers d'upload
-uploads/
-temp/
-
-# IDE
-.vscode/
-.idea/
 *.swp
-*.swo
+*~
+nul
 
-# OS
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
+# Dossiers de configuration locale
+.vscode/
+.expo/
+.idea/
+
+# Dossiers de build
+.next/
+build/
+dist/
+
+# Node modules
+node_modules/
+frontend_web/auxilium_web/node_modules/
+frontend_mobile/auxilium_mobile/node_modules/
+
+# Fichiers sensibles (NE PAS COMMITTER)
+*.env.local
+.env.local
+config.env.local
+backend/config.env
+backend/.env
+.env
+
+# Fichiers uploads de test
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Dossiers Claude Code
+.claude/

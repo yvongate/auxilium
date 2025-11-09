@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+/* Import Mapbox CSS */
+@import 'mapbox-gl/dist/mapbox-gl.css';
+
+/* Styles personnalisés pour Mapbox */
+.custom-popup .mapboxgl-popup-content {
+  padding: 0;
+  border-radius: 8px;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+
+.custom-popup .mapboxgl-popup-close-button {
+  color: #6b7280;
+  font-size: 18px;
+  padding: 4px 8px;
+}
+
+.custom-popup .mapboxgl-popup-close-button:hover {
+  color: #374151;
+}
+
+/* Styles pour les marqueurs */
+.mapboxgl-marker {
+  cursor: pointer;
+}
+
+/* Animation pour les marqueurs */
+@keyframes pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+.emergency-marker {
+  animation: pulse 2s infinite;
+}
+
+/* Styles pour la sidebar */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Styles pour la carte */
+.mapboxgl-map {
+  border-radius: 8px;
+}
