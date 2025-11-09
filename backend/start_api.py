@@ -13,7 +13,8 @@ load_dotenv()
 def start_api():
     """Démarrer l'API FastAPI"""
     host = os.getenv("API_HOST", "0.0.0.0")
-    port = int(os.getenv("API_PORT", 8002))
+    # Sur Render, utiliser la variable PORT, sinon API_PORT pour local, sinon 8002
+    port = int(os.getenv("PORT", os.getenv("API_PORT", 8002)))
     debug = os.getenv("DEBUG", "True").lower() == "true"
     
     print("Demarrage de l'API Auxilium...")

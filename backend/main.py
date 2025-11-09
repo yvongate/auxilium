@@ -94,7 +94,14 @@ async def startup_event():
     #         print("Token ngrok non configure")
     # except Exception as e:
     #     print(f"Erreur configuration ngrok: {e}")
-    print(f"Backend demarre en mode LOCAL sur http://192.168.1.5:8002")
+
+    # Déterminer l'URL du backend selon l'environnement
+    backend_url = os.getenv("BACKEND_URL", "http://192.168.1.5:8002")
+    print(f"Backend URL: {backend_url}")
+    if "render.com" in backend_url:
+        print("Backend demarre en mode PRODUCTION (Render)")
+    else:
+        print("Backend demarre en mode LOCAL")
 
 # Configuration CORS pour permettre les requêtes depuis votre app React Native
 app.add_middleware(
@@ -615,7 +622,8 @@ async def create_emergency_session(
             # Pour l'IA, utiliser l'image uploadée via une URL publique temporaire
             # Solution temporaire : utiliser une image de test accessible
             photo_url = "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=500"
-            audio_url = f"http://192.168.1.5:8002/uploads/{audio_filename}"
+            backend_url = os.getenv("BACKEND_URL", "http://192.168.1.5:8002")
+            audio_url = f"{backend_url}/uploads/{audio_filename}"
             
             print(f"Fallback vers sauvegarde locale:")
             print(f"   Photo (test): {photo_url}")
