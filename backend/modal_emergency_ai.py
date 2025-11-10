@@ -12,6 +12,7 @@ app = modal.App("auxilium-emergency-ai")
 vision_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install(
+        "numpy<2.0",  # Fix: PyTorch 2.1.0 requires numpy 1.x
         "fastapi==0.104.1",
         "uvicorn[standard]==0.24.0",
         "transformers==4.36.0",
@@ -28,6 +29,7 @@ whisper_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg")  # Required for audio processing
     .pip_install(
+        "numpy<2.0",  # Fix: PyTorch 2.1.0 requires numpy 1.x
         "openai-whisper==20231117",
         "torch==2.1.0",
         "fastapi==0.104.1",
