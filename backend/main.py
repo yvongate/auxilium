@@ -108,10 +108,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3000",
-        "http://localhost:19006", 
+        "http://localhost:19006",
         "exp://192.168.1.100:8081",
         "exp://localhost:8081",
         "exp://localhost:8082",
+        "https://auxilium-gilt.vercel.app",  # Frontend web production (Vercel)
         # Ajoutez d'autres origines si nécessaire
     ],
     allow_credentials=True,
