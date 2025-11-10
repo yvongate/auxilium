@@ -587,15 +587,6 @@ export default function VideoCallModal({
             {isSpeakerEnabled ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6" />}
           </button>
 
-          {/* Raccrocher */}
-          <button
-            onClick={endCall}
-            className="p-6 rounded-full bg-red-600 hover:bg-red-700 text-white transition-all shadow-2xl"
-            title="Terminer l'appel"
-          >
-            <PhoneOff className="h-8 w-8" />
-          </button>
-
           {/* Signaler faux appel */}
           <button
             onClick={blockUserForFakeCall}
