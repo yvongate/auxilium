@@ -630,9 +630,9 @@ async def create_emergency_session(
             print(f"   Audio: {audio_url}")
             print(f"   Photo locale sauvegardee: uploads/{photo_filename}")
         
-        # 2. Transcrire l'audio avec Whisper
-        print("Transcription de l'audio...")
-        transcription = await audio_transcription_service.transcribe_audio(audio_content, audio_filename)
+        # 2. Transcrire l'audio avec Modal Whisper
+        print("Transcription de l'audio via Modal...")
+        transcription = await audio_transcription_service.transcribe_audio(audio_url, audio_filename)
         print(f"Transcription: {transcription}")
         
         # 3. Créer la session en BDD

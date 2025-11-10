@@ -1,73 +1,85 @@
 """
-Service de transcription audio avec Whisper (optionnel)
+Service de transcription audio avec Modal Whisper
+Utilise le serveur Modal pour la transcription (pas de Whisper local)
 """
-import tempfile
 import os
+import requests
 from typing import Optional
+from dotenv import load_dotenv
+from pathlib import Path
 
-# Essayer d'importer Whisper (optionnel)
-try:
-    import whisper
-    WHISPER_AVAILABLE = True
-except ImportError:
-    WHISPER_AVAILABLE = False
-    print("⚠️ Whisper non disponible - transcription désactivée")
+# Charger les variables d'environnement
+load_dotenv(Path(__file__).with_name("config.env"))
+
+# URL du serveur Modal (même que pour l'IA)
+AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
+TIMEOUT = 60  # Timeout pour la transcription (Whisper peut prendre 5-10s)
 
 class AudioTranscriptionService:
+    """Service de transcription utilisant Modal Whisper"""
+
     def __init__(self):
-        # Charger le modèle Whisper seulement s'il est disponible
-        if WHISPER_AVAILABLE:
-            print("Chargement du modele Whisper...")
-            try:
-                self.model = whisper.load_model("small")
-                print("Modele Whisper charge!")
-            except Exception as e:
-                print(f"Erreur chargement Whisper: {e}")
-                self.model = None
-        else:
-            self.model = None
-            print("Mode sans transcription - utilisation de placeholder")
-    
-    async def transcribe_audio(self, audio_content: bytes, filename: str = "audio.m4a") -> str:
+        print(f"Service de transcription Modal Whisper initialise")
+        print(f"URL: {AI_SERVER_URL}/transcribe")
+
+    async def transcribe_audio(self, audio_url: str, filename: str = "audio.m4a") -> str:
         """
-        Transcrit un fichier audio en texte
+        Transcrit un fichier audio en texte via Modal Whisper
 
         Args:
-            audio_content: Contenu binaire du fichier audio
-            filename: Nom du fichier (pour l'extension)
+            audio_url: URL du fichier audio (Supabase Storage)
+            filename: Nom du fichier (non utilise, garde pour compatibilite)
 
         Returns:
             str: Texte transcrit
         """
-        # Si Whisper n'est pas disponible, retourner un placeholder
-        if not self.model:
-            print("⚠️ Transcription non disponible - Whisper non installé")
-            return "[Transcription audio non disponible - utiliser une API externe]"
-
         try:
-            # Créer un fichier temporaire
-            with tempfile.NamedTemporaryFile(delete=False, suffix=f".{filename.split('.')[-1]}") as temp_file:
-                temp_file.write(audio_content)
-                temp_path = temp_file.name
+            print(f"Transcription audio via Modal: {audio_url[:100]}...")
 
-            try:
-                # Transcrire avec Whisper
-                print(f"Transcription de l'audio: {filename}")
-                result = self.model.transcribe(temp_path, language="fr")
-                transcription = result["text"].strip()
+            # Appeler Modal /transcribe
+            response = requests.post(
+                f"{AI_SERVER_URL}/transcribe",
+                json={"audio_url": audio_url},
+                timeout=TIMEOUT
+            )
 
+            response.raise_for_status()
+            result = response.json()
+
+            if result.get("success"):
+                transcription = result.get("transcription", "")
                 print(f"Transcription reussie: {transcription[:100]}...")
                 return transcription
+            else:
+                error = result.get("error", "Unknown error")
+                print(f"Erreur transcription Modal: {error}")
+                return f"[Erreur transcription: {error}]"
 
-            finally:
-                # Nettoyer le fichier temporaire
-                if os.path.exists(temp_path):
-                    os.unlink(temp_path)
+        except requests.exceptions.Timeout:
+            print("Timeout transcription Modal (>60s)")
+            return "[Transcription timeout - audio trop long]"
+
+        except requests.exceptions.ConnectionError:
+            print("Erreur connexion Modal Whisper")
+            return "[Erreur connexion serveur transcription]"
 
         except Exception as e:
-            print(f"Erreur transcription: {e}")
-            # Retourner une transcription par défaut en cas d'erreur
-            return "[Erreur de transcription audio - contenu non disponible]"
+            print(f"Erreur transcription: {str(e)}")
+            return f"[Erreur transcription: {str(e)}]"
+
+    async def transcribe_audio_from_bytes(self, audio_content: bytes, filename: str = "audio.m4a") -> str:
+        """
+        Methode de compatibilite - necessite l'URL, pas les bytes
+
+        Cette methode est gardee pour compatibilite avec l'ancien code,
+        mais elle retourne un placeholder car Modal Whisper necessite une URL.
+
+        Le backend doit d'abord uploader l'audio sur Supabase,
+        puis appeler transcribe_audio() avec l'URL.
+        """
+        print("Avertissement: transcribe_audio_from_bytes() est deprecated")
+        print("Utilisez transcribe_audio() avec l'URL Supabase a la place")
+        return "[Audio recu - uploade d'abord sur Supabase puis utilise transcribe_audio(url)]"
 
 # Instance globale
 audio_transcription_service = AudioTranscriptionService()
