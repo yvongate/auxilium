@@ -35,6 +35,13 @@ class UserResponse(UserBase):
         from_attributes = True
 
 
+class UserInfoUpdate(BaseModel):
+    """Schéma pour mettre à jour les informations personnelles de l'utilisateur"""
+    full_name: Optional[str] = None
+    age: Optional[int] = None
+    phone_number: Optional[str] = None
+
+
 # Schémas pour Operator
 class OperatorBase(BaseModel):
     name: str

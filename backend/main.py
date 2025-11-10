@@ -14,7 +14,7 @@ from passlib.context import CryptContext
 
 from database import get_db, engine, Base
 from models import *  # Importe tous les modèles
-from schemas import UserCreate, UserResponse, FirefighterLogin, TokenResponse, FirefighterCreate, FirefighterResponse, EmergencySessionCreate, BanDeviceRequest, BannedDeviceResponse
+from schemas import UserCreate, UserResponse, UserInfoUpdate, FirefighterLogin, TokenResponse, FirefighterCreate, FirefighterResponse, EmergencySessionCreate, BanDeviceRequest, BannedDeviceResponse
 from ia_client import analyze_emergency_with_ai, test_ia_connection
 from supabase_service import supabase_service
 from audio_transcription import audio_transcription_service
@@ -601,6 +601,31 @@ async def update_user(user_id: int, user_data: UserCreate, db: Session = Depends
         
         return user
         
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur lors de la mise à jour: {str(e)}")
+
+@app.patch("/users/{user_id}/info", response_model=UserResponse)
+async def update_user_info(user_id: int, user_info: UserInfoUpdate, db: Session = Depends(get_db)):
+    """Mettre à jour les informations personnelles d'un utilisateur (nom, âge, téléphone)"""
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
+
+        # Mettre à jour uniquement les champs fournis
+        if user_info.full_name is not None:
+            user.full_name = user_info.full_name
+        if user_info.age is not None:
+            user.age = user_info.age
+        if user_info.phone_number is not None:
+            user.phone_number = user_info.phone_number
+
+        db.commit()
+        db.refresh(user)
+
+        return user
+
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Erreur lors de la mise à jour: {str(e)}")
