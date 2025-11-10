@@ -1,70 +1,98 @@
 """
-Service de transcription audio avec Modal Whisper
-Utilise le serveur Modal pour la transcription (pas de Whisper local)
+Service de transcription audio avec Groq Whisper
+Ultra-rapide (5-15s pour 30s audio) - Gratuit 14,400 requetes/jour
 """
 import os
 import requests
+import tempfile
 from typing import Optional
 from dotenv import load_dotenv
 from pathlib import Path
+from groq import Groq
 
 # Charger les variables d'environnement
 load_dotenv(Path(__file__).with_name("config.env"))
 
-# URL du serveur Modal (même que pour l'IA)
-AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
-TIMEOUT = 120  # Timeout pour la transcription (Modal cold start peut prendre 30-60s)
+# Groq API
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+TIMEOUT = 60  # Groq est ultra-rapide (5-15s pour 30s audio)
 
 class AudioTranscriptionService:
-    """Service de transcription utilisant Modal Whisper"""
+    """Service de transcription utilisant Groq Whisper Large V3"""
 
     def __init__(self):
-        print(f"Service de transcription Modal Whisper initialise")
-        print(f"URL: {AI_SERVER_URL}/transcribe")
+        if not GROQ_API_KEY:
+            raise ValueError("GROQ_API_KEY manquant dans config.env")
+
+        self.client = Groq(api_key=GROQ_API_KEY)
+        print(f"Service de transcription Groq Whisper initialise")
+        print(f"Model: whisper-large-v3-turbo (ultra-rapide)")
 
     async def transcribe_audio(self, audio_url: str, filename: str = "audio.m4a") -> str:
         """
-        Transcrit un fichier audio en texte via Modal Whisper
+        Transcrit un fichier audio en texte via Groq Whisper
 
         Args:
             audio_url: URL du fichier audio (Supabase Storage)
-            filename: Nom du fichier (non utilise, garde pour compatibilite)
+            filename: Nom du fichier (pour extension)
 
         Returns:
-            str: Texte transcrit
+            str: Texte transcrit en francais
         """
+        temp_file = None
         try:
-            print(f"Transcription audio via Modal: {audio_url[:100]}...")
+            print(f"Transcription audio via Groq: {audio_url[:100]}...")
 
-            # Appeler Modal /transcribe
-            response = requests.post(
-                f"{AI_SERVER_URL}/transcribe",
-                json={"audio_url": audio_url},
-                timeout=TIMEOUT
-            )
+            # Telecharger l'audio depuis Supabase
+            print("Telechargement audio...")
+            audio_response = requests.get(audio_url, timeout=30)
+            audio_response.raise_for_status()
+            audio_data = audio_response.content
+            print(f"Audio telecharge: {len(audio_data)} bytes")
 
-            response.raise_for_status()
-            result = response.json()
+            # Determiner l'extension
+            extension = Path(filename).suffix or ".m4a"
 
-            if result.get("success"):
-                transcription = result.get("transcription", "")
-                print(f"Transcription reussie: {transcription[:100]}...")
-                return transcription
-            else:
-                error = result.get("error", "Unknown error")
-                print(f"Erreur transcription Modal: {error}")
-                return f"[Erreur transcription: {error}]"
+            # Sauvegarder temporairement
+            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=extension)
+            temp_file.write(audio_data)
+            temp_file.close()
+
+            # Transcrire avec Groq
+            print("Transcription Groq en cours...")
+            with open(temp_file.name, "rb") as audio_file:
+                transcription = self.client.audio.transcriptions.create(
+                    file=(filename, audio_file.read()),
+                    model="whisper-large-v3-turbo",
+                    language="fr",  # Francais
+                    response_format="text",
+                    temperature=0.0
+                )
+
+            # Nettoyage
+            if temp_file and os.path.exists(temp_file.name):
+                os.unlink(temp_file.name)
+
+            result_text = transcription.strip() if isinstance(transcription, str) else str(transcription).strip()
+            print(f"Transcription reussie: {result_text[:100]}...")
+            return result_text
 
         except requests.exceptions.Timeout:
-            print("Timeout transcription Modal (>120s)")
-            return "[Transcription timeout - audio trop long]"
+            print("Timeout telechargement audio")
+            if temp_file and os.path.exists(temp_file.name):
+                os.unlink(temp_file.name)
+            return "[Erreur: timeout telechargement audio]"
 
-        except requests.exceptions.ConnectionError:
-            print("Erreur connexion Modal Whisper")
-            return "[Erreur connexion serveur transcription]"
+        except requests.exceptions.RequestException as e:
+            print(f"Erreur telechargement audio: {e}")
+            if temp_file and os.path.exists(temp_file.name):
+                os.unlink(temp_file.name)
+            return "[Erreur: impossible de telecharger l'audio]"
 
         except Exception as e:
-            print(f"Erreur transcription: {str(e)}")
+            print(f"Erreur transcription Groq: {str(e)}")
+            if temp_file and os.path.exists(temp_file.name):
+                os.unlink(temp_file.name)
             return f"[Erreur transcription: {str(e)}]"
 
     async def transcribe_audio_from_bytes(self, audio_content: bytes, filename: str = "audio.m4a") -> str:
@@ -72,7 +100,7 @@ class AudioTranscriptionService:
         Methode de compatibilite - necessite l'URL, pas les bytes
 
         Cette methode est gardee pour compatibilite avec l'ancien code,
-        mais elle retourne un placeholder car Modal Whisper necessite une URL.
+        mais elle retourne un placeholder car le backend utilise des URLs.
 
         Le backend doit d'abord uploader l'audio sur Supabase,
         puis appeler transcribe_audio() avec l'URL.
