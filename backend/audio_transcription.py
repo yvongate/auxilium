@@ -13,7 +13,7 @@ load_dotenv(Path(__file__).with_name("config.env"))
 
 # URL du serveur Modal (même que pour l'IA)
 AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
-TIMEOUT = 60  # Timeout pour la transcription (Whisper peut prendre 5-10s)
+TIMEOUT = 120  # Timeout pour la transcription (Modal cold start peut prendre 30-60s)
 
 class AudioTranscriptionService:
     """Service de transcription utilisant Modal Whisper"""
@@ -56,7 +56,7 @@ class AudioTranscriptionService:
                 return f"[Erreur transcription: {error}]"
 
         except requests.exceptions.Timeout:
-            print("Timeout transcription Modal (>60s)")
+            print("Timeout transcription Modal (>120s)")
             return "[Transcription timeout - audio trop long]"
 
         except requests.exceptions.ConnectionError:
