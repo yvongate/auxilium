@@ -681,9 +681,10 @@ async def create_emergency_session(
         photo_content = await photo.read()
         audio_content = await audio.read()
         
-        # Générer les noms de fichiers
-        photo_filename = f"photo_{user_id}_{latitude}_{longitude}.jpg"
-        audio_filename = f"audio_{user_id}_{latitude}_{longitude}.m4a"
+        # Générer les noms de fichiers avec timestamp pour éviter duplicates
+        timestamp = int(datetime.now().timestamp())
+        photo_filename = f"photo_{user_id}_{timestamp}.jpg"
+        audio_filename = f"audio_{user_id}_{timestamp}.m4a"
         
         try:
             # Upload vers Supabase (priorité)
