@@ -15,11 +15,11 @@ vision_image = (
         "numpy<2.0",  # Fix: PyTorch 2.1.0 requires numpy 1.x
         "fastapi==0.104.1",
         "uvicorn[standard]==0.24.0",
-        "transformers==4.36.0",
+        "transformers==4.45.0",  # Updated for Qwen2-VL support
         "accelerate==0.25.0",
         "torch==2.1.0",
         "pillow==10.1.0",
-        "qwen-vl-utils==0.0.2",
+        "qwen-vl-utils==0.0.8",  # Updated version
         "requests==2.31.0",
     )
 )
