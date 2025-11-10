@@ -221,6 +221,37 @@ async def login_firefighter(login_data: FirefighterLogin, db: Session = Depends(
         firefighter_station=firefighter.station
     )
 
+@app.post("/firefighters/register", response_model=FirefighterResponse)
+async def register_firefighter(firefighter_data: FirefighterCreate, db: Session = Depends(get_db)):
+    """Créer un nouveau pompier"""
+    # Vérifier si l'email existe déjà
+    existing_firefighter = db.query(Firefighter).filter(Firefighter.email == firefighter_data.email).first()
+    if existing_firefighter:
+        raise HTTPException(status_code=400, detail="Email déjà utilisé")
+
+    # Vérifier si le badge_number existe déjà
+    existing_badge = db.query(Firefighter).filter(Firefighter.badge_number == firefighter_data.badge_number).first()
+    if existing_badge:
+        raise HTTPException(status_code=400, detail="Numéro de badge déjà utilisé")
+
+    # Créer le pompier
+    hashed_password = get_password_hash(firefighter_data.password)
+    new_firefighter = Firefighter(
+        name=firefighter_data.name,
+        email=firefighter_data.email,
+        password_hash=hashed_password,
+        badge_number=firefighter_data.badge_number,
+        rank=firefighter_data.rank,
+        station=firefighter_data.station,
+        is_active=firefighter_data.is_active
+    )
+
+    db.add(new_firefighter)
+    db.commit()
+    db.refresh(new_firefighter)
+
+    return new_firefighter
+
 @app.get("/users")
 async def get_users(db: Session = Depends(get_db)):
     """Récupérer tous les utilisateurs"""
