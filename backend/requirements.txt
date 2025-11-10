@@ -11,6 +11,6 @@ requests==2.32.3
 supabase==2.24.0
 pyjwt[crypto]==2.10.1
 passlib[bcrypt]==1.7.4
-httpx[http2]==0.28.1
+httpx[http2]==0.27.2
 groq==0.11.0
 
