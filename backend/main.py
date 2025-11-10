@@ -151,6 +151,35 @@ async def test_database(db: Session = Depends(get_db)):
     except Exception as e:
         return {"error": f"Erreur de connexion: {str(e)}"}
 
+# Route pour garder Modal chaud (eviter cold starts)
+@app.get("/keep-warm")
+async def keep_modal_warm():
+    """Ping Modal toutes les 4 minutes pour eviter cold start"""
+    try:
+        import requests
+        AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
+
+        response = requests.get(f"{AI_SERVER_URL}/", timeout=10)
+
+        if response.status_code == 200:
+            return {
+                "status": "success",
+                "modal": "warm",
+                "message": "Modal GPU est chaud - pas de cold start"
+            }
+        else:
+            return {
+                "status": "warning",
+                "modal": "unknown",
+                "http_code": response.status_code
+            }
+    except Exception as e:
+        return {
+            "status": "error",
+            "modal": "cold",
+            "error": str(e)
+        }
+
 # Route pour tester Supabase Storage
 @app.get("/test-supabase")
 async def test_supabase_storage():
