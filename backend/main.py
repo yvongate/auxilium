@@ -14,7 +14,7 @@ from passlib.context import CryptContext
 
 from database import get_db, engine, Base
 from models import *  # Importe tous les modèles
-from schemas import UserCreate, UserResponse, FirefighterLogin, TokenResponse, EmergencySessionCreate, BanDeviceRequest, BannedDeviceResponse
+from schemas import UserCreate, UserResponse, FirefighterLogin, TokenResponse, FirefighterCreate, FirefighterResponse, EmergencySessionCreate, BanDeviceRequest, BannedDeviceResponse
 from ia_client import analyze_emergency_with_ai, test_ia_connection
 from supabase_service import supabase_service
 from audio_transcription import audio_transcription_service
