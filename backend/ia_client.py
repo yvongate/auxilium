@@ -18,7 +18,7 @@ load_dotenv(Path(__file__).with_name("config.env"))
 
 # URL Modal AI (permanent, pas besoin de changer)
 AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
-TIMEOUT = 60  # Timeout en secondes (Modal peut prendre ~10s au cold start)
+TIMEOUT = 120  # Timeout en secondes (Modal cold start + chargement modèle + inférence = ~90-110s)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🤖 FONCTION PRINCIPALE
