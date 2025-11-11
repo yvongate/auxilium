@@ -50,8 +50,8 @@ def analyze_emergency_with_ai(
         True
     """
     try:
-        # Vérifier que le serveur IA est accessible
-        health_check = requests.get(f"{AI_SERVER_URL}/", timeout=10)
+        # Vérifier que le serveur IA est accessible (timeout 90s pour permettre cold start Modal)
+        health_check = requests.get(f"{AI_SERVER_URL}/", timeout=90)
         if health_check.status_code != 200:
             return {
                 "success": False,
