@@ -137,9 +137,18 @@ export default function DashboardPage() {
     }
   }
 
-  const handleShowDetails = (emergency: EmergencySession) => {
-    setSelectedEmergency(emergency)
-    setIsDetailsModalOpen(true)
+  const handleShowDetails = async (emergency: EmergencySession) => {
+    try {
+      // Charger les détails complets avec les infos utilisateur
+      const details = await api.getSessionDetails(emergency.id)
+      setSelectedEmergency(details.session)
+      setIsDetailsModalOpen(true)
+    } catch (error) {
+      console.error('Erreur chargement détails:', error)
+      // Fallback: afficher quand même avec les données de base
+      setSelectedEmergency(emergency)
+      setIsDetailsModalOpen(true)
+    }
   }
 
   const handleAcceptEmergency = async (sessionId: number) => {
