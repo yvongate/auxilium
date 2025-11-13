@@ -77,7 +77,7 @@ async def startup_event():
         print("Serveur IA pret!")
     else:
         print("Serveur IA non disponible. Les analyses IA ne fonctionneront pas.")
-    
+
     # Configuration ngrok pour exposer le backend
     # DESACTIVE : Utilisation du reseau local uniquement
     # Decommentez si vous avez besoin d'exposer le backend publiquement
@@ -102,6 +102,29 @@ async def startup_event():
         print("Backend demarre en mode PRODUCTION (Render)")
     else:
         print("Backend demarre en mode LOCAL")
+
+    # Démarrer le scheduler pour auto-annulation des urgences après 5 minutes
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+    async def check_expired_emergencies_job():
+        """Job qui vérifie et annule les urgences expirées"""
+        try:
+            print("🔍 Vérification des urgences expirées...")
+            # Créer une session DB pour le job
+            db_session = next(get_db())
+            try:
+                result = await auto_cancel_expired_emergencies(db_session)
+                if result["cancelled_count"] > 0:
+                    print(f"✅ {result['cancelled_count']} urgence(s) auto-annulée(s)")
+            finally:
+                db_session.close()
+        except Exception as e:
+            print(f"❌ Erreur job auto-annulation: {e}")
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(check_expired_emergencies_job, 'interval', minutes=1)
+    scheduler.start()
+    print("✅ Scheduler auto-annulation démarré (toutes les 1 minute)")
 
 # Configuration CORS pour permettre les requêtes depuis votre app React Native
 app.add_middleware(
@@ -311,7 +334,7 @@ async def get_emergency_sessions(db: Session = Depends(get_db)):
 
 @app.get("/emergency-sessions/validated")
 async def get_validated_emergency_sessions(db: Session = Depends(get_db)):
-    """Récupérer les sessions d'urgence validées par l'IA (status = a_affecter ou en_cours_appel)"""
+    """Récupérer les sessions d'urgence validées par l'IA avec infos utilisateur"""
     try:
         sessions = db.query(EmergencySession).filter(
             EmergencySession.status.in_([SessionStatus.a_affecter, SessionStatus.en_cours_appel, SessionStatus.en_suivi])
@@ -319,9 +342,18 @@ async def get_validated_emergency_sessions(db: Session = Depends(get_db)):
 
         result = []
         for s in sessions:
+            # Récupérer les infos utilisateur
+            user = db.query(User).filter(User.id == s.user_id).first()
+            user_display_name = None
+            if user and user.full_name:
+                # Extraire les 2 premiers noms
+                names = user.full_name.strip().split()
+                user_display_name = " ".join(names[:2]) if len(names) >= 2 else names[0] if names else None
+
             result.append({
                 "id": s.id,
                 "user_id": s.user_id,
+                "user_display_name": user_display_name,
                 "status": s.status.value if s.status else None,
                 "photo_url": s.photo_url,
                 "audio_url": s.audio_url,
@@ -408,17 +440,28 @@ async def update_session_status(
 
 @app.get("/emergency-sessions/{session_id}/details")
 async def get_session_details(session_id: int, db: Session = Depends(get_db)):
-    """Récupérer tous les détails d'une session d'urgence"""
+    """Récupérer tous les détails d'une session d'urgence avec informations utilisateur"""
     try:
         session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
         if not session:
             raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Récupérer les infos utilisateur
+        user = db.query(User).filter(User.id == session.user_id).first()
+        user_info = None
+        if user:
+            user_info = {
+                "full_name": user.full_name,
+                "age": user.age,
+                "phone_number": user.phone_number
+            }
 
         return {
             "success": True,
             "session": {
                 "id": session.id,
                 "user_id": session.user_id,
+                "user_info": user_info,
                 "operator_id": session.operator_id,
                 "status": session.status.value if session.status else None,
                 "photo_url": session.photo_url,
@@ -1034,6 +1077,56 @@ async def close_emergency_session(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Erreur clôture session: {str(e)}")
+
+
+@app.post("/emergency-sessions/auto-cancel-expired")
+async def auto_cancel_expired_emergencies(db: Session = Depends(get_db)):
+    """
+    Annuler automatiquement les urgences non prises en charge après 5 minutes
+    Endpoint appelé périodiquement par un scheduler
+    """
+    try:
+        # Calculer le timestamp d'il y a 5 minutes
+        five_minutes_ago = datetime.utcnow() - timedelta(minutes=5)
+
+        # Trouver toutes les urgences à affecter créées il y a plus de 5 minutes
+        expired_sessions = db.query(EmergencySession).filter(
+            EmergencySession.status == SessionStatus.a_affecter,
+            EmergencySession.created_at < five_minutes_ago
+        ).all()
+
+        cancelled_count = 0
+        cancelled_ids = []
+
+        for session in expired_sessions:
+            # Marquer comme clôturée
+            session.status = SessionStatus.cloture
+            session.ia_reason = "Auto-annulée: Trop d'appels d'urgence, aucun pompier disponible dans les 5 minutes"
+            session.closed_at = datetime.utcnow()
+            cancelled_count += 1
+            cancelled_ids.append(session.id)
+
+            print(f"🚫 Session {session.id} auto-annulée (créée le {session.created_at})")
+
+            # Notifier l'utilisateur via WebSocket si connecté
+            try:
+                await signaling_server.notify_emergency_cancelled(session.id)
+            except Exception as e:
+                print(f"⚠️ Erreur notification utilisateur pour session {session.id}: {e}")
+
+        db.commit()
+
+        return {
+            "success": True,
+            "cancelled_count": cancelled_count,
+            "cancelled_session_ids": cancelled_ids,
+            "message": f"{cancelled_count} urgence(s) auto-annulée(s)"
+        }
+
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur auto-annulation: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Erreur auto-annulation: {str(e)}")
 
 
 @app.post("/admin/ban-device")

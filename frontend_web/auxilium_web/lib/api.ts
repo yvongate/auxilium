@@ -8,6 +8,12 @@ const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8002'
 export interface EmergencySession {
   id: number
   user_id: number
+  user_display_name?: string
+  user_info?: {
+    full_name?: string
+    age?: number
+    phone_number?: string
+  }
   status: 'en_attente' | 'a_affecter' | 'en_cours_appel' | 'en_suivi' | 'cloture'
   photo_url?: string
   audio_url?: string

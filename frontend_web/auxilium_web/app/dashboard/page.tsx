@@ -313,7 +313,7 @@ export default function DashboardPage() {
                       </div>
 
                       <h3 className="text-xl font-bold text-gray-900 mb-2">
-                        Urgence #{emergency.id}
+                        {emergency.user_display_name ? emergency.user_display_name : `Urgence #${emergency.id}`}
                       </h3>
 
                       {emergency.transcript && (

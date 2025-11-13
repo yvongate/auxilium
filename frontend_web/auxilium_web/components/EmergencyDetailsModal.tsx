@@ -323,6 +323,36 @@ export default function EmergencyDetailsModal({
                 </div>
               )}
 
+              {/* Informations utilisateur */}
+              {session.user_info && (session.user_info.full_name || session.user_info.age || session.user_info.phone_number) && (
+                <div className="bg-blue-50 rounded-xl p-4 border border-blue-200">
+                  <div className="flex items-center gap-2 mb-3">
+                    <User className="h-5 w-5 text-blue-600" />
+                    <h3 className="font-bold text-gray-900">Informations de la victime</h3>
+                  </div>
+                  <div className="space-y-2 text-sm">
+                    {session.user_info.full_name && (
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">Nom complet:</span>
+                        <span className="font-bold text-gray-900">{session.user_info.full_name}</span>
+                      </div>
+                    )}
+                    {session.user_info.age && (
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">Âge:</span>
+                        <span className="font-bold text-gray-900">{session.user_info.age} ans</span>
+                      </div>
+                    )}
+                    {session.user_info.phone_number && (
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">Téléphone:</span>
+                        <span className="font-mono font-bold text-gray-900">{session.user_info.phone_number}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Informations supplémentaires */}
               <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
                 <div className="flex items-center gap-2 mb-3">

@@ -207,6 +207,25 @@ class WebRTCSignalingServer:
         # Notifier tous les pompiers pour qu'ils retirent la session du dashboard
         await self.broadcast_emergency_status_change(session_id, "cloture")
 
+    async def notify_emergency_cancelled(self, session_id: int):
+        """Notifier l'utilisateur que son urgence a été auto-annulée (timeout 5 min)"""
+        if session_id in self.active_connections:
+            conn = self.active_connections[session_id]
+            if "user" in conn:
+                try:
+                    await conn["user"].send_json({
+                        "type": "emergency_cancelled",
+                        "session_id": session_id,
+                        "message": "Trop d'appels d'urgence. Veuillez réessayer ou appeler directement le 180.",
+                        "timestamp": datetime.utcnow().isoformat()
+                    })
+                    logger.info(f"✅ Notification emergency_cancelled envoyée à l'utilisateur de session {session_id}")
+                except Exception as e:
+                    logger.error(f"Erreur notification emergency_cancelled: {e}")
+
+        # Notifier tous les pompiers pour qu'ils retirent la session du dashboard
+        await self.broadcast_emergency_status_change(session_id, "cloture")
+
     async def relay_webrtc_signal(self, session_id: int, from_role: str, signal_data: dict):
         """
         Relayer les signaux WebRTC (offer, answer, ice-candidate) entre pompier et utilisateur
