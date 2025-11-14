@@ -1,12 +1,13 @@
 """
 Client pour communiquer avec le serveur IA
-Utilise Hugging Face Inference API - PAS DE COLD START
+Utilise DeepInfra - ULTRA RAPIDE, PAS DE COLD START
 
-Avantages HF:
-- GRATUIT: 1000 requetes/mois
-- Pas de cold start (GPU toujours chaud)
-- Reponse rapide: 5-15 secondes
-- Llama 3.2 Vision 11B
+Avantages DeepInfra:
+- RAPIDE: 2-5 secondes (vs 90-110s Modal, vs 5-15s HuggingFace)
+- PAS DE COLD START: Modele toujours chaud 24/7
+- FIABLE: 99.9% uptime, infrastructure pro
+- PUISSANT: Qwen2.5-VL-7B-Instruct
+- ECONOMIQUE: $0.0002 par analyse (~$1-10/mois)
 """
 
 import requests
@@ -15,8 +16,8 @@ from typing import Dict, Optional
 from dotenv import load_dotenv
 from pathlib import Path
 
-# Importer le module Hugging Face
-from hf_emergency_ai import analyze_emergency_with_hf
+# Importer le module DeepInfra
+from deepinfra_emergency_ai import analyze_emergency_with_deepinfra
 
 # Charger les variables d'environnement depuis config.env (même dossier que ce fichier)
 load_dotenv(Path(__file__).with_name("config.env"))
@@ -25,9 +26,9 @@ load_dotenv(Path(__file__).with_name("config.env"))
 # 🔧 CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════════
 
-# Hugging Face (GRATUIT, PAS DE COLD START)
-HF_API_KEY = os.getenv("HF_API_KEY")
-TIMEOUT = 60  # Timeout en secondes (HF inference = ~5-15s)
+# DeepInfra (ULTRA RAPIDE, PAS DE COLD START)
+DEEPINFRA_API_KEY = os.getenv("DEEPINFRA_API_KEY")
+TIMEOUT = 60  # Timeout en secondes (DeepInfra inference = ~2-5s)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🤖 FONCTION PRINCIPALE
@@ -39,13 +40,14 @@ def analyze_emergency_with_ai(
     session_id: Optional[int] = None
 ) -> Dict:
     """
-    Analyse une urgence avec Hugging Face Inference API.
+    Analyse une urgence avec DeepInfra.
 
     AVANTAGES:
-    - GRATUIT: 1000 requetes/mois
-    - PAS DE COLD START: reponse immediate
-    - RAPIDE: 5-15 secondes
-    - FIABLE: Infrastructure Hugging Face 24/7
+    - ULTRA RAPIDE: 2-5 secondes (vs 90-110s Modal, vs 5-15s HF)
+    - PAS DE COLD START: modele toujours chaud 24/7
+    - FIABLE: 99.9% uptime, infrastructure pro
+    - PUISSANT: Qwen2.5-VL-7B-Instruct
+    - ECONOMIQUE: $0.0002 par analyse (~$1-10/mois)
 
     Args:
         image_url: URL de l'image uploadée
@@ -64,14 +66,14 @@ def analyze_emergency_with_ai(
         >>> print(result["result"]["is_emergency"])
         True
     """
-    if not HF_API_KEY:
+    if not DEEPINFRA_API_KEY:
         return {
             "success": False,
-            "error": "HF_API_KEY manquante dans config.env"
+            "error": "DEEPINFRA_API_KEY manquante dans config.env"
         }
 
-    # Utiliser Hugging Face directement
-    return analyze_emergency_with_hf(image_url, transcription, session_id)
+    # Utiliser DeepInfra directement
+    return analyze_emergency_with_deepinfra(image_url, transcription, session_id)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🧪 FONCTION DE TEST
@@ -79,20 +81,20 @@ def analyze_emergency_with_ai(
 
 def test_ia_connection() -> bool:
     """
-    Teste la connexion avec Hugging Face Inference API.
+    Teste la connexion avec DeepInfra.
 
     Returns:
         bool: True si connexion OK, False sinon
     """
-    from hf_emergency_ai import test_hf_connection
-    return test_hf_connection()
+    from deepinfra_emergency_ai import test_deepinfra_connection
+    return test_deepinfra_connection()
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🧪 TEST MANUEL (si exécuté directement)
 # ═══════════════════════════════════════════════════════════════════════════
 
 if __name__ == "__main__":
-    print("Test du client IA Modal...")
+    print("Test du client IA DeepInfra...")
 
     # Test connexion
     if test_ia_connection():
