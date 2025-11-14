@@ -829,64 +829,6 @@ async def get_ai_result(session_id: int, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/emergency-sessions/simulate")
-async def create_simulated_emergency(
-    session_data: EmergencySessionCreate,
-    db: Session = Depends(get_db)
-):
-    """
-    Créer une urgence fictive pour les tests (sans upload de fichiers)
-    """
-    try:
-        # Créer la session d'urgence avec le statut a_affecter
-        new_session = EmergencySession(
-            user_id=session_data.user_id,
-            status=SessionStatus.a_affecter,  # Directement à affecter pour test
-            photo_url=session_data.photo_url,
-            audio_url=session_data.audio_url,
-            transcript=session_data.transcript,
-            ia_result=session_data.ia_result,
-            location_lat=session_data.location_lat,
-            location_lng=session_data.location_lng,
-            address=session_data.address
-        )
-
-        db.add(new_session)
-        db.commit()
-        db.refresh(new_session)
-
-        print(f"✅ Session simulée créée: ID={new_session.id}")
-
-        # Notifier tous les pompiers connectés
-        emergency_data = {
-            "id": new_session.id,
-            "user_id": new_session.user_id,
-            "status": new_session.status.value,
-            "photo_url": new_session.photo_url,
-            "location_lat": new_session.location_lat,
-            "location_lng": new_session.location_lng,
-            "transcript": new_session.transcript,
-            "ia_result": new_session.ia_result,
-            "created_at": new_session.created_at.isoformat()
-        }
-
-        await signaling_server.broadcast_new_emergency(emergency_data)
-        print(f"🚨 Urgence simulée diffusée à {len(signaling_server.connected_firefighters)} pompier(s)")
-
-        return {
-            "id": new_session.id,
-            "user_id": new_session.user_id,
-            "status": new_session.status.value,
-            "success": True,
-            "message": "Urgence simulée créée avec succès"
-        }
-
-    except Exception as e:
-        print(f"❌ Erreur création urgence simulée: {e}")
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Erreur création urgence simulée: {str(e)}")
-
-
 @app.post("/emergency-sessions/{session_id}/analyze")
 async def reanalyze_session(session_id: int, db: Session = Depends(get_db)):
     """
