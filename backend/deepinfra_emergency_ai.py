@@ -63,56 +63,54 @@ def analyze_emergency_with_deepinfra(
             "error": "DEEPINFRA_API_KEY manquante dans config.env"
         }
 
-    # Prompt d'analyse (strict, en français)
-    prompt = f"""Tu es un expert en analyse d'urgences pour le centre d'appels pompiers français (18/112).
+    # Prompt d'analyse (raisonnement intelligent, pas de règles strictes)
+    prompt = f"""Tu es un expert en analyse d'urgences pour le centre d'appels pompiers français (18/112). Tu as de l'expérience et du bon sens.
 
 CONTEXTE:
 - Photo envoyée par un citoyen via application d'urgence
 - Transcription audio: "{transcription}"
 
-MISSION: Déterminer si cette situation nécessite VRAIMENT l'intervention IMMÉDIATE des pompiers.
+TA MISSION:
+Analyse cette situation avec ton intelligence et ton expérience. Pose-toi ces questions:
 
-RÈGLES STRICTES - L'URGENCE DOIT ÊTRE:
+1. QUE VOIS-TU dans la photo?
+   - Y a-t-il un danger visible? (feu, blessure, accident, catastrophe)
+   - La situation semble-t-elle normale ou anormale?
+   - Qu'est-ce qui attire ton attention?
 
-1. VISIBLE DANS LA PHOTO:
-   ✅ Feu, flammes, fumée épaisse
-   ✅ Blessure grave, sang, personne inconsciente
-   ✅ Accident de voiture avec dégâts visibles
-   ✅ Inondation, effondrement, catastrophe naturelle
-   ❌ PAS d'urgence si la photo ne montre RIEN de dangereux
+2. QUE DIT l'audio?
+   - La personne décrit-elle une situation dangereuse?
+   - Ses mots correspondent-ils à ce que montre la photo?
+   - Le ton est-il cohérent avec la situation visuelle?
 
-2. DANGER IMMÉDIAT:
-   ✅ Vie en danger MAINTENANT (pas "peut-être" ou "potentiellement")
-   ✅ Blessure grave nécessitant SAMU/pompiers
-   ✅ Incendie actif
-   ❌ PAS d'urgence pour: stress, anxiété, propos confus, demandes absurdes
+3. RAISONNEMENT:
+   - Si tu étais régulateur au 18, enverrais-tu les pompiers?
+   - Y a-t-il un danger immédiat pour des vies humaines?
+   - La photo ET l'audio ensemble racontent-ils une histoire d'urgence réelle?
+   - Ou est-ce une fausse alerte, un canular, une confusion?
 
-3. COHÉRENCE PHOTO + AUDIO:
-   ✅ L'audio confirme ce que montre la photo
-   ❌ Si l'audio dit "urgence" mais la photo est normale → PAS D'URGENCE
+UTILISE TON JUGEMENT:
+- Une vraie urgence a généralement des preuves visuelles ET cohérence audio
+- Méfie-toi des demandes vagues sans preuve visible
+- Fais confiance à ce que tu VOIS plus qu'à ce que tu ENTENDS
+- Mais reste ouvert: certaines urgences peuvent être subtiles
 
-EXEMPLES DE FAUSSES URGENCES (REJETER):
-- "Aidez-moi je veux parler au président" + photo normale → REJET
-- Audio paniqué mais photo ne montre rien de dangereux → REJET
-- Demande d'aide vague sans preuve visuelle → REJET
-- Troubles psychologiques sans danger immédiat → REJET (appeler le 15, pas le 18)
+PAS DE RÈGLES RIGIDES - RAISONNE ET DÉCIDE.
 
-PRINCIPE: En cas de DOUTE → vérifier la PHOTO. Si la photo ne montre AUCUN danger visible → PAS D'URGENCE.
-
-Réponds UNIQUEMENT en JSON (pas de texte avant ou après):
+Réponds en JSON (en français):
 {{
     "urgence_pompiers": true/false,
     "confiance": 0.0-1.0,
-    "analyse": "Explique en 1-2 phrases POURQUOI (en français)",
+    "raisonnement": "Explique ton raisonnement complet: ce que tu vois, ce que tu entends, pourquoi tu décides oui/non",
     "type_urgence": "incendie|medical|accident|catastrophe_naturelle|securite|aucune",
     "gravite": "critique|elevee|moyenne|faible|aucune",
     "services_requis": ["pompiers", "samu", "police"],
     "niveau_danger": "imminent|present|potentiel|aucun",
-    "description": "Description courte de la situation (en français)",
-    "action_recommandee": "Action immédiate recommandée (en français)"
+    "description": "Description simple de la situation",
+    "action_recommandee": "Ce que tu recommandes"
 }}
 
-Analyse maintenant la photo ET l'audio:"""
+Prends ton temps, observe bien la photo, écoute l'audio, et RAISONNE:"""
 
     try:
         print(f"[DeepInfra] Analyse session {session_id}...")
@@ -207,7 +205,8 @@ Analyse maintenant la photo ET l'audio:"""
             if "urgence_pompiers" in analysis:
                 # Nouveau format français
                 analysis["is_emergency"] = analysis.get("urgence_pompiers")
-                analysis["reasoning"] = analysis.get("analyse", "Analyse automatique")
+                # Support "raisonnement" et "analyse"
+                analysis["reasoning"] = analysis.get("raisonnement") or analysis.get("analyse", "Analyse automatique")
                 analysis["confidence"] = analysis.get("confiance", 0.5)
                 analysis["emergency_type"] = analysis.get("type_urgence", "unknown")
                 analysis["severity"] = analysis.get("gravite", "medium")

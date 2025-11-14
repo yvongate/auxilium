@@ -228,12 +228,12 @@ export default function AlertDetailsModal({
                       </div>
                     )}
 
-                    {/* Justification / Reasoning */}
-                    {(iaAnalysis.justification || iaAnalysis.result?.reasoning) && (
+                    {/* Raisonnement / Justification / Reasoning */}
+                    {(iaAnalysis.raisonnement || iaAnalysis.justification || iaAnalysis.reasoning || iaAnalysis.result?.reasoning) && (
                       <div>
-                        <h4 className="font-semibold text-gray-900 mb-1">💡 Analyse:</h4>
-                        <p className="text-gray-700 text-sm leading-relaxed bg-gray-50 p-3 rounded-lg italic">
-                          {iaAnalysis.justification || iaAnalysis.result?.reasoning}
+                        <h4 className="font-semibold text-gray-900 mb-1">💡 Raisonnement de l'IA:</h4>
+                        <p className="text-gray-700 text-sm leading-relaxed bg-gray-50 p-3 rounded-lg">
+                          {iaAnalysis.raisonnement || iaAnalysis.justification || iaAnalysis.reasoning || iaAnalysis.result?.reasoning}
                         </p>
                       </div>
                     )}
