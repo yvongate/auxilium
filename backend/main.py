@@ -104,6 +104,29 @@ async def startup_event():
     else:
         print("Backend demarre en mode LOCAL")
 
+    # Démarrer le scheduler pour auto-annulation des urgences après 5 minutes
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+    async def check_expired_emergencies_job():
+        """Job qui vérifie et annule les urgences expirées"""
+        try:
+            print("🔍 Vérification des urgences expirées...")
+            # Créer une session DB pour le job
+            db_session = next(get_db())
+            try:
+                result = await auto_cancel_expired_emergencies(db_session)
+                if result["cancelled_count"] > 0:
+                    print(f"✅ {result['cancelled_count']} urgence(s) auto-annulée(s)")
+            finally:
+                db_session.close()
+        except Exception as e:
+            print(f"❌ Erreur job auto-annulation: {e}")
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(check_expired_emergencies_job, 'interval', minutes=1)
+    scheduler.start()
+    print("✅ Scheduler auto-annulation démarré (toutes les 1 minute)")
+
 # Configuration CORS pour permettre les requêtes depuis votre app React Native
 app.add_middleware(
     CORSMiddleware,
