@@ -6,7 +6,7 @@ Avantages DeepInfra:
 - RAPIDE: 2-5 secondes (vs 90-110s Modal, vs 5-15s HuggingFace)
 - PAS DE COLD START: Modele toujours chaud 24/7
 - FIABLE: 99.9% uptime, infrastructure pro
-- PUISSANT: Qwen2.5-VL-7B-Instruct (meilleur que Qwen2-VL-2B)
+- PUISSANT: Qwen3-VL-8B-Thinking (2025, avec raisonnement avance)
 - ECONOMIQUE: $0.0002 par analyse (~$1-10/mois)
 - SIMPLE: API compatible OpenAI
 """
@@ -24,7 +24,7 @@ load_dotenv(Path(__file__).with_name("config.env"))
 
 # Configuration DeepInfra
 DEEPINFRA_API_KEY = os.getenv("DEEPINFRA_API_KEY")
-DEEPINFRA_MODEL = "Qwen/Qwen2.5-VL-7B-Instruct"
+DEEPINFRA_MODEL = "Qwen/Qwen3-VL-8B-Thinking"  # Qwen3 2025, mode "Thinking" pour meilleure analyse
 DEEPINFRA_API_URL = "https://api.deepinfra.com/v1/openai/chat/completions"
 TIMEOUT = 60  # DeepInfra repond en 2-5s normalement
 

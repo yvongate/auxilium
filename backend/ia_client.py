@@ -6,7 +6,7 @@ Avantages DeepInfra:
 - RAPIDE: 2-5 secondes (vs 90-110s Modal, vs 5-15s HuggingFace)
 - PAS DE COLD START: Modele toujours chaud 24/7
 - FIABLE: 99.9% uptime, infrastructure pro
-- PUISSANT: Qwen2.5-VL-7B-Instruct
+- PUISSANT: Qwen3-VL-8B-Thinking (2025, avec raisonnement avance)
 - ECONOMIQUE: $0.0002 par analyse (~$1-10/mois)
 """
 
@@ -46,7 +46,7 @@ def analyze_emergency_with_ai(
     - ULTRA RAPIDE: 2-5 secondes (vs 90-110s Modal, vs 5-15s HF)
     - PAS DE COLD START: modele toujours chaud 24/7
     - FIABLE: 99.9% uptime, infrastructure pro
-    - PUISSANT: Qwen2.5-VL-7B-Instruct
+    - PUISSANT: Qwen3-VL-8B-Thinking (2025, avec raisonnement avance)
     - ECONOMIQUE: $0.0002 par analyse (~$1-10/mois)
 
     Args:
