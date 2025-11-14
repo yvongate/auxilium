@@ -63,42 +63,56 @@ def analyze_emergency_with_deepinfra(
             "error": "DEEPINFRA_API_KEY manquante dans config.env"
         }
 
-    # Prompt d'analyse (optimise pour Qwen2.5-VL)
-    prompt = f"""You are an emergency analysis expert for a national emergency call center.
+    # Prompt d'analyse (strict, en français)
+    prompt = f"""Tu es un expert en analyse d'urgences pour le centre d'appels pompiers français (18/112).
 
-CONTEXT:
-- Image sent by a citizen via emergency app
-- Audio transcription: "{transcription}"
+CONTEXTE:
+- Photo envoyée par un citoyen via application d'urgence
+- Transcription audio: "{transcription}"
 
-YOUR MISSION: Determine if this situation requires IMMEDIATE intervention from emergency services.
+MISSION: Déterminer si cette situation nécessite VRAIMENT l'intervention IMMÉDIATE des pompiers.
 
-THE 3 FUNDAMENTAL QUESTIONS:
+RÈGLES STRICTES - L'URGENCE DOIT ÊTRE:
 
-1. IS THERE DANGER TO LIFE OR PHYSICAL INTEGRITY?
-   -> Is a human life threatened now or in the coming minutes?
+1. VISIBLE DANS LA PHOTO:
+   ✅ Feu, flammes, fumée épaisse
+   ✅ Blessure grave, sang, personne inconsciente
+   ✅ Accident de voiture avec dégâts visibles
+   ✅ Inondation, effondrement, catastrophe naturelle
+   ❌ PAS d'urgence si la photo ne montre RIEN de dangereux
 
-2. IS THERE A CRIME OR VIOLENCE IN PROGRESS?
-   -> Is someone committing a criminal act?
+2. DANGER IMMÉDIAT:
+   ✅ Vie en danger MAINTENANT (pas "peut-être" ou "potentiellement")
+   ✅ Blessure grave nécessitant SAMU/pompiers
+   ✅ Incendie actif
+   ❌ PAS d'urgence pour: stress, anxiété, propos confus, demandes absurdes
 
-3. IS THERE A DISASTER OR COLLECTIVE DANGER?
-   -> Is there a disaster (fire, explosion, collapse)?
+3. COHÉRENCE PHOTO + AUDIO:
+   ✅ L'audio confirme ce que montre la photo
+   ❌ Si l'audio dit "urgence" mais la photo est normale → PAS D'URGENCE
 
-PRINCIPLE: In case of DOUBT -> It's an EMERGENCY
+EXEMPLES DE FAUSSES URGENCES (REJETER):
+- "Aidez-moi je veux parler au président" + photo normale → REJET
+- Audio paniqué mais photo ne montre rien de dangereux → REJET
+- Demande d'aide vague sans preuve visuelle → REJET
+- Troubles psychologiques sans danger immédiat → REJET (appeler le 15, pas le 18)
 
-Respond ONLY in JSON format (no text before or after):
+PRINCIPE: En cas de DOUTE → vérifier la PHOTO. Si la photo ne montre AUCUN danger visible → PAS D'URGENCE.
+
+Réponds UNIQUEMENT en JSON (pas de texte avant ou après):
 {{
-    "is_emergency": true/false,
-    "confidence": 0.0-1.0,
-    "reasoning": "Explain in 1-2 sentences WHY",
-    "emergency_type": "fire|medical|police|accident|natural_disaster|security|psychological|unknown|none",
-    "severity": "critical|high|medium|low|none",
-    "services_needed": ["pompiers", "samu", "police"],
-    "danger_level": "imminent|present|potential|none",
-    "description": "Short description of the situation",
-    "recommended_action": "Immediate recommended action"
+    "urgence_pompiers": true/false,
+    "confiance": 0.0-1.0,
+    "analyse": "Explique en 1-2 phrases POURQUOI (en français)",
+    "type_urgence": "incendie|medical|accident|catastrophe_naturelle|securite|aucune",
+    "gravite": "critique|elevee|moyenne|faible|aucune",
+    "services_requis": ["pompiers", "samu", "police"],
+    "niveau_danger": "imminent|present|potentiel|aucun",
+    "description": "Description courte de la situation (en français)",
+    "action_recommandee": "Action immédiate recommandée (en français)"
 }}
 
-Analyze the image and transcription now:"""
+Analyse maintenant la photo ET l'audio:"""
 
     try:
         print(f"[DeepInfra] Analyse session {session_id}...")
@@ -189,12 +203,23 @@ Analyze the image and transcription now:"""
         try:
             analysis = json.loads(content_stripped)
 
-            # Validation des champs requis
-            if "reasoning" not in analysis:
+            # Normaliser le format (support ancien et nouveau format)
+            if "urgence_pompiers" in analysis:
+                # Nouveau format français
+                analysis["is_emergency"] = analysis.get("urgence_pompiers")
+                analysis["reasoning"] = analysis.get("analyse", "Analyse automatique")
+                analysis["confidence"] = analysis.get("confiance", 0.5)
+                analysis["emergency_type"] = analysis.get("type_urgence", "unknown")
+                analysis["severity"] = analysis.get("gravite", "medium")
+                analysis["danger_level"] = analysis.get("niveau_danger", "potential")
+                analysis["services_needed"] = analysis.get("services_requis", [])
+                analysis["recommended_action"] = analysis.get("action_recommandee", "")
+            elif "reasoning" not in analysis:
+                # Validation ancien format
                 analysis["reasoning"] = "Analyse automatique"
 
-            print(f"[DeepInfra] Urgence: {analysis.get('is_emergency')}")
-            print(f"[DeepInfra] Confidence: {analysis.get('confidence')}")
+            print(f"[DeepInfra] Urgence: {analysis.get('is_emergency') or analysis.get('urgence_pompiers')}")
+            print(f"[DeepInfra] Confidence: {analysis.get('confidence') or analysis.get('confiance')}")
 
             return {
                 "success": True,

@@ -1080,6 +1080,43 @@ async def close_emergency_session(
         raise HTTPException(status_code=500, detail=f"Erreur clôture session: {str(e)}")
 
 
+@app.post("/emergency-sessions/{session_id}/cancel")
+async def cancel_emergency_session_by_user(
+    session_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Annuler une session d'urgence par l'utilisateur
+    (Quand l'utilisateur clique sur 'Annuler' en attente)
+    """
+    try:
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Mettre à jour le statut à cloture
+        session.status = SessionStatus.cloture
+        session.ia_reason = "Annulée par l'utilisateur"
+        session.closed_at = datetime.utcnow()
+        db.commit()
+
+        print(f"🚫 Session {session_id} annulée par l'utilisateur")
+
+        # Notifier les pompiers que la session est annulée
+        await signaling_server.broadcast_session_cancelled(session_id)
+
+        return {
+            "success": True,
+            "message": "Session annulée avec succès",
+            "session_id": session_id
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur annulation session: {str(e)}")
+
+
 @app.post("/emergency-sessions/auto-cancel-expired")
 async def auto_cancel_expired_emergencies(db: Session = Depends(get_db)):
     """

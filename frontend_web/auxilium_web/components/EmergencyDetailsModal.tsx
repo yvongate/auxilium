@@ -12,6 +12,41 @@ interface EmergencyDetailsModalProps {
   onAccept?: (sessionId: number) => void
 }
 
+// Traduction des termes techniques en français
+const translateEmergencyType = (type: string): string => {
+  const translations: Record<string, string> = {
+    'fire': 'Incendie',
+    'medical': 'Médical',
+    'police': 'Police',
+    'accident': 'Accident',
+    'natural_disaster': 'Catastrophe naturelle',
+    'security': 'Sécurité',
+    'psychological': 'Psychologique',
+    'unknown': 'Indéterminé',
+    'none': 'Aucune',
+    'incendie': 'Incendie',
+    'catastrophe_naturelle': 'Catastrophe naturelle',
+    'aucune': 'Aucune'
+  }
+  return translations[type] || type
+}
+
+const translateSeverity = (severity: string): string => {
+  const translations: Record<string, string> = {
+    'critical': 'Critique',
+    'high': 'Élevée',
+    'medium': 'Moyenne',
+    'low': 'Faible',
+    'none': 'Aucune',
+    'critique': 'Critique',
+    'elevee': 'Élevée',
+    'moyenne': 'Moyenne',
+    'faible': 'Faible',
+    'aucune': 'Aucune'
+  }
+  return translations[severity] || severity
+}
+
 export default function EmergencyDetailsModal({
   session,
   isOpen,
@@ -211,11 +246,11 @@ export default function EmergencyDetailsModal({
                     )}
 
                     {/* Type d'urgence */}
-                    {(iaAnalysis.emergency_type || iaAnalysis.result?.emergency_type) && (
+                    {(iaAnalysis.emergency_type || iaAnalysis.type_urgence || iaAnalysis.result?.emergency_type) && (
                       <div>
                         <h4 className="font-semibold text-gray-900 mb-1">Type d'urgence:</h4>
                         <span className="inline-block px-3 py-1 bg-red-100 text-red-800 rounded-full text-xs font-bold uppercase">
-                          {iaAnalysis.emergency_type || iaAnalysis.result?.emergency_type}
+                          {translateEmergencyType(iaAnalysis.type_urgence || iaAnalysis.emergency_type || iaAnalysis.result?.emergency_type)}
                         </span>
                       </div>
                     )}
