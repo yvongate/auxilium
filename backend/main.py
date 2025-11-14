@@ -104,29 +104,6 @@ async def startup_event():
     else:
         print("Backend demarre en mode LOCAL")
 
-    # Démarrer le scheduler pour auto-annulation des urgences après 5 minutes
-    from apscheduler.schedulers.asyncio import AsyncIOScheduler
-
-    async def check_expired_emergencies_job():
-        """Job qui vérifie et annule les urgences expirées"""
-        try:
-            print("🔍 Vérification des urgences expirées...")
-            # Créer une session DB pour le job
-            db_session = next(get_db())
-            try:
-                result = await auto_cancel_expired_emergencies(db_session)
-                if result["cancelled_count"] > 0:
-                    print(f"✅ {result['cancelled_count']} urgence(s) auto-annulée(s)")
-            finally:
-                db_session.close()
-        except Exception as e:
-            print(f"❌ Erreur job auto-annulation: {e}")
-
-    scheduler = AsyncIOScheduler()
-    scheduler.add_job(check_expired_emergencies_job, 'interval', minutes=1)
-    scheduler.start()
-    print("✅ Scheduler auto-annulation démarré (toutes les 1 minute)")
-
 # Configuration CORS pour permettre les requêtes depuis votre app React Native
 app.add_middleware(
     CORSMiddleware,
@@ -174,35 +151,6 @@ async def test_database(db: Session = Depends(get_db)):
         return {"message": "Connexion Supabase réussie !", "postgres_version": version}
     except Exception as e:
         return {"error": f"Erreur de connexion: {str(e)}"}
-
-# Route pour garder Modal chaud (eviter cold starts)
-@app.get("/keep-warm")
-async def keep_modal_warm():
-    """Ping Modal toutes les 4 minutes pour eviter cold start"""
-    try:
-        import requests
-        AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
-
-        response = requests.get(f"{AI_SERVER_URL}/", timeout=10)
-
-        if response.status_code == 200:
-            return {
-                "status": "success",
-                "modal": "warm",
-                "message": "Modal GPU est chaud - pas de cold start"
-            }
-        else:
-            return {
-                "status": "warning",
-                "modal": "unknown",
-                "http_code": response.status_code
-            }
-    except Exception as e:
-        return {
-            "status": "error",
-            "modal": "cold",
-            "error": str(e)
-        }
 
 # Route pour tester Supabase Storage
 @app.get("/test-supabase")
