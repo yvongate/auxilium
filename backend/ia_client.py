@@ -1,6 +1,12 @@
 """
-Client pour communiquer avec le serveur IA sur Modal
-À utiliser dans ton backend FastAPI
+Client pour communiquer avec le serveur IA
+Utilise Hugging Face Inference API - PAS DE COLD START
+
+Avantages HF:
+- GRATUIT: 1000 requetes/mois
+- Pas de cold start (GPU toujours chaud)
+- Reponse rapide: 5-15 secondes
+- Llama 3.2 Vision 11B
 """
 
 import requests
@@ -9,6 +15,9 @@ from typing import Dict, Optional
 from dotenv import load_dotenv
 from pathlib import Path
 
+# Importer le module Hugging Face
+from hf_emergency_ai import analyze_emergency_with_hf
+
 # Charger les variables d'environnement depuis config.env (même dossier que ce fichier)
 load_dotenv(Path(__file__).with_name("config.env"))
 
@@ -16,9 +25,9 @@ load_dotenv(Path(__file__).with_name("config.env"))
 # 🔧 CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════════
 
-# URL Modal AI (permanent, pas besoin de changer)
-AI_SERVER_URL = os.getenv("AI_SERVER_URL", "https://yvongate--auxilium-emergency-ai-fastapi-app.modal.run")
-TIMEOUT = 120  # Timeout en secondes (Modal cold start + chargement modèle + inférence = ~90-110s)
+# Hugging Face (GRATUIT, PAS DE COLD START)
+HF_API_KEY = os.getenv("HF_API_KEY")
+TIMEOUT = 60  # Timeout en secondes (HF inference = ~5-15s)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🤖 FONCTION PRINCIPALE
@@ -30,7 +39,13 @@ def analyze_emergency_with_ai(
     session_id: Optional[int] = None
 ) -> Dict:
     """
-    Envoie une requête au serveur IA Modal pour analyser une urgence.
+    Analyse une urgence avec Hugging Face Inference API.
+
+    AVANTAGES:
+    - GRATUIT: 1000 requetes/mois
+    - PAS DE COLD START: reponse immediate
+    - RAPIDE: 5-15 secondes
+    - FIABLE: Infrastructure Hugging Face 24/7
 
     Args:
         image_url: URL de l'image uploadée
@@ -49,44 +64,14 @@ def analyze_emergency_with_ai(
         >>> print(result["result"]["is_emergency"])
         True
     """
-    try:
-        # Vérifier que le serveur IA est accessible (timeout 90s pour permettre cold start Modal)
-        health_check = requests.get(f"{AI_SERVER_URL}/", timeout=90)
-        if health_check.status_code != 200:
-            return {
-                "success": False,
-                "error": "Serveur IA inaccessible"
-            }
-
-        # Envoyer la requête d'analyse
-        response = requests.post(
-            f"{AI_SERVER_URL}/analyze",
-            json={
-                "image_url": image_url,
-                "transcription": transcription,
-                "session_id": session_id
-            },
-            timeout=TIMEOUT
-        )
-
-        response.raise_for_status()
-        return response.json()
-
-    except requests.exceptions.Timeout:
+    if not HF_API_KEY:
         return {
             "success": False,
-            "error": "Timeout: Le serveur IA met trop de temps à répondre (cold start possible)"
+            "error": "HF_API_KEY manquante dans config.env"
         }
-    except requests.exceptions.ConnectionError:
-        return {
-            "success": False,
-            "error": "Erreur de connexion: Vérifiez que le serveur Modal est accessible"
-        }
-    except Exception as e:
-        return {
-            "success": False,
-            "error": f"Erreur inattendue: {str(e)}"
-        }
+
+    # Utiliser Hugging Face directement
+    return analyze_emergency_with_hf(image_url, transcription, session_id)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🧪 FONCTION DE TEST
@@ -94,29 +79,13 @@ def analyze_emergency_with_ai(
 
 def test_ia_connection() -> bool:
     """
-    Teste la connexion avec le serveur IA Modal.
+    Teste la connexion avec Hugging Face Inference API.
 
     Returns:
         bool: True si connexion OK, False sinon
     """
-    try:
-        response = requests.get(f"{AI_SERVER_URL}/", timeout=10)
-        if response.status_code == 200:
-            data = response.json()
-            print(f"[OK] Serveur IA Modal connecte!")
-            print(f"   Modele: {data.get('model')}")
-            print(f"   Platform: {data.get('platform')}")
-            print(f"   URL: {AI_SERVER_URL}")
-            return True
-        else:
-            print(f"[ERREUR] Serveur IA repond avec code {response.status_code}")
-            return False
-    except Exception as e:
-        print(f"[ERREUR] Impossible de se connecter au serveur IA: {e}")
-        print(f"Verifiez:")
-        print(f"   1. Le serveur Modal est deploye")
-        print(f"   2. URL dans config.env: {AI_SERVER_URL}")
-        return False
+    from hf_emergency_ai import test_hf_connection
+    return test_hf_connection()
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🧪 TEST MANUEL (si exécuté directement)

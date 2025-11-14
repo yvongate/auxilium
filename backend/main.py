@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_, text
 import os
+import json
 from dotenv import load_dotenv
 from pathlib import Path
 from typing import Optional
@@ -1128,6 +1129,272 @@ async def auto_cancel_expired_emergencies(db: Session = Depends(get_db)):
         print(f"❌ Erreur auto-annulation: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Erreur auto-annulation: {str(e)}")
 
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🚨 ENDPOINTS ALERTES POMPIER (sans appel vidéo)
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.post("/firefighter-alerts")
+async def create_firefighter_alert(
+    reporter_id: int = Form(...),
+    latitude: float = Form(...),
+    longitude: float = Form(...),
+    photo: UploadFile = File(None),
+    audio: UploadFile = File(None),
+    db: Session = Depends(get_db)
+):
+    """
+    Créer une alerte pompier (citoyen signale une urgence sans être victime)
+    Processus : Photo + Audio → IA → Dashboard pompier (SANS appel vidéo)
+    """
+    try:
+        print(f"\n{'='*80}")
+        print(f"🚨 NOUVELLE ALERTE POMPIER - Reporter {reporter_id}")
+        print(f"{'='*80}")
+
+        # 1. Upload de la photo sur Supabase
+        photo_url = None
+        if photo:
+            print("📸 Upload photo...")
+            photo_url = await supabase_service.upload_file(
+                file=photo.file,
+                bucket_name="emergency-photos",
+                file_name=f"alert_{reporter_id}_{datetime.utcnow().timestamp()}.jpg"
+            )
+            print(f"✅ Photo uploadée: {photo_url}")
+
+        # 2. Upload de l'audio sur Supabase
+        audio_url = None
+        transcript = None
+        if audio:
+            print("🎤 Upload audio...")
+            audio_url = await supabase_service.upload_file(
+                file=audio.file,
+                bucket_name="emergency-audios",
+                file_name=f"alert_{reporter_id}_{datetime.utcnow().timestamp()}.m4a"
+            )
+            print(f"✅ Audio uploadé: {audio_url}")
+
+            # 3. Transcription audio
+            print("📝 Transcription audio...")
+            transcript = await audio_transcription_service.transcribe_audio(audio_url)
+            print(f"✅ Transcription: {transcript[:100]}...")
+
+        # 4. Géocoding inverse (adresse)
+        address = None
+        try:
+            address = supabase_service.reverse_geocode(latitude, longitude)
+            print(f"📍 Adresse: {address}")
+        except Exception as e:
+            print(f"⚠️ Erreur géocoding: {e}")
+
+        # 5. Créer l'alerte en base (status: en_attente)
+        alert = FirefighterAlert(
+            reporter_id=reporter_id,
+            status=AlertStatus.en_attente,
+            photo_url=photo_url,
+            audio_url=audio_url,
+            transcript=transcript,
+            location_lat=latitude,
+            location_lng=longitude,
+            address=address
+        )
+        db.add(alert)
+        db.commit()
+        db.refresh(alert)
+        print(f"💾 Alerte créée: ID {alert.id}")
+
+        # 6. Analyse IA
+        print("🤖 Analyse IA...")
+        ia_result = analyze_emergency_with_ai(
+            image_url=photo_url,
+            transcription=transcript,
+            session_id=alert.id
+        )
+
+        if ia_result.get("success"):
+            result_data = ia_result.get("result", {})
+            is_emergency = result_data.get("urgence_pompiers") or result_data.get("is_emergency", False)
+
+            alert.ia_result = json.dumps(result_data, ensure_ascii=False)
+
+            if is_emergency:
+                alert.status = AlertStatus.validee
+                print("✅ Alerte VALIDÉE par l'IA")
+            else:
+                alert.status = AlertStatus.rejetee
+                alert.ia_reason = result_data.get("justification") or result_data.get("reasoning", "Non urgent")
+                print("❌ Alerte REJETÉE par l'IA")
+        else:
+            alert.status = AlertStatus.rejetee
+            alert.ia_reason = ia_result.get("error", "Erreur analyse IA")
+            print(f"❌ Erreur IA: {alert.ia_reason}")
+
+        db.commit()
+        db.refresh(alert)
+
+        # 7. Si validée, notifier les pompiers via WebSocket
+        if alert.status == AlertStatus.validee:
+            try:
+                await signaling_server.broadcast_new_emergency({
+                    "id": alert.id,
+                    "type": "firefighter_alert",
+                    "location_lat": alert.location_lat,
+                    "location_lng": alert.location_lng,
+                    "address": alert.address,
+                    "created_at": alert.created_at.isoformat() if alert.created_at else None
+                })
+                print("📢 Pompiers notifiés via WebSocket")
+            except Exception as e:
+                print(f"⚠️ Erreur notification pompiers: {e}")
+
+        return {
+            "success": True,
+            "alert_id": alert.id,
+            "status": alert.status.value,
+            "ai_result": json.loads(alert.ia_result) if alert.ia_result else None,
+            "message": "Alerte validée, pompiers notifiés" if alert.status == AlertStatus.validee else "Alerte rejetée"
+        }
+
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur création alerte: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erreur création alerte: {str(e)}")
+
+
+@app.get("/firefighter-alerts/validated")
+async def get_validated_alerts(db: Session = Depends(get_db)):
+    """Récupérer toutes les alertes validées par l'IA (pour dashboard pompier)"""
+    try:
+        alerts = db.query(FirefighterAlert).filter(
+            FirefighterAlert.status.in_([AlertStatus.validee, AlertStatus.traitee])
+        ).order_by(FirefighterAlert.created_at.desc()).all()
+
+        result = []
+        for alert in alerts:
+            # Récupérer le nom du reporter
+            reporter = db.query(User).filter(User.id == alert.reporter_id).first()
+            reporter_display_name = None
+            if reporter and reporter.full_name:
+                names = reporter.full_name.strip().split()
+                reporter_display_name = " ".join(names[:2]) if len(names) >= 2 else names[0] if names else None
+
+            result.append({
+                "id": alert.id,
+                "reporter_id": alert.reporter_id,
+                "reporter_display_name": reporter_display_name,
+                "status": alert.status.value,
+                "photo_url": alert.photo_url,
+                "audio_url": alert.audio_url,
+                "transcript": alert.transcript,
+                "ia_result": alert.ia_result,
+                "location_lat": alert.location_lat,
+                "location_lng": alert.location_lng,
+                "address": alert.address,
+                "created_at": alert.created_at.isoformat() if alert.created_at else None,
+                "updated_at": alert.updated_at.isoformat() if alert.updated_at else None
+            })
+
+        return {"success": True, "alerts": result, "count": len(result)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur récupération alertes: {str(e)}")
+
+
+@app.get("/firefighter-alerts/{alert_id}/details")
+async def get_alert_details(alert_id: int, db: Session = Depends(get_db)):
+    """Récupérer les détails complets d'une alerte avec infos reporter"""
+    try:
+        alert = db.query(FirefighterAlert).filter(FirefighterAlert.id == alert_id).first()
+        if not alert:
+            raise HTTPException(status_code=404, detail="Alerte non trouvée")
+
+        # Récupérer les infos du reporter
+        reporter = db.query(User).filter(User.id == alert.reporter_id).first()
+        reporter_info = None
+        if reporter:
+            reporter_info = {
+                "full_name": reporter.full_name,
+                "age": reporter.age,
+                "phone_number": reporter.phone_number
+            }
+
+        return {
+            "success": True,
+            "alert": {
+                "id": alert.id,
+                "reporter_id": alert.reporter_id,
+                "reporter_info": reporter_info,
+                "status": alert.status.value,
+                "photo_url": alert.photo_url,
+                "audio_url": alert.audio_url,
+                "transcript": alert.transcript,
+                "ia_result": alert.ia_result,
+                "ia_reason": alert.ia_reason,
+                "location_lat": alert.location_lat,
+                "location_lng": alert.location_lng,
+                "address": alert.address,
+                "created_at": alert.created_at.isoformat() if alert.created_at else None,
+                "updated_at": alert.updated_at.isoformat() if alert.updated_at else None,
+                "treated_at": alert.treated_at.isoformat() if alert.treated_at else None,
+                "closed_at": alert.closed_at.isoformat() if alert.closed_at else None
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
+
+
+@app.put("/firefighter-alerts/{alert_id}/status")
+async def update_alert_status(
+    alert_id: int,
+    status: str = Form(...),
+    firefighter_id: int = Form(None),
+    db: Session = Depends(get_db)
+):
+    """Mettre à jour le statut d'une alerte (marquer comme traitée/clôturée)"""
+    try:
+        alert = db.query(FirefighterAlert).filter(FirefighterAlert.id == alert_id).first()
+        if not alert:
+            raise HTTPException(status_code=404, detail="Alerte non trouvée")
+
+        # Mettre à jour le statut
+        try:
+            alert.status = AlertStatus[status]
+        except KeyError:
+            raise HTTPException(status_code=400, detail=f"Statut invalide: {status}")
+
+        if status == "traitee" and firefighter_id:
+            alert.treated_by_firefighter_id = firefighter_id
+            alert.treated_at = datetime.utcnow()
+
+        if status == "cloturee":
+            alert.closed_at = datetime.utcnow()
+
+        db.commit()
+        db.refresh(alert)
+
+        return {
+            "success": True,
+            "message": f"Alerte {alert_id} → {status}",
+            "alert": {
+                "id": alert.id,
+                "status": alert.status.value,
+                "updated_at": alert.updated_at.isoformat() if alert.updated_at else None
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur mise à jour: {str(e)}")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 🚫 ENDPOINTS ADMIN - BLOCAGE D'APPAREILS
+# ═══════════════════════════════════════════════════════════════════════════
 
 @app.post("/admin/ban-device")
 async def ban_device(

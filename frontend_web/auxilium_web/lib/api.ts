@@ -49,6 +49,33 @@ export interface UpdateStatusResponse {
   }
 }
 
+export interface FirefighterAlert {
+  id: number
+  reporter_id: number
+  reporter_display_name?: string
+  status: string
+  photo_url?: string
+  audio_url?: string
+  transcript?: string
+  ia_result?: string
+  location_lat?: number
+  location_lng?: number
+  address?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface ValidatedAlertsResponse {
+  success: boolean
+  alerts: FirefighterAlert[]
+  count: number
+}
+
+export interface AlertDetailsResponse {
+  success: boolean
+  alert: FirefighterAlert
+}
+
 class AuxiliumAPI {
   private baseUrl: string
   private wsBaseUrl: string
@@ -152,6 +179,67 @@ class AuxiliumAPI {
 
     const response = await fetch(`${this.baseUrl}/emergency-sessions/${sessionId}/start-call`, {
       method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${this.getAuthToken()}`,
+      },
+      body: formData,
+    })
+
+    if (!response.ok) {
+      throw new Error(`Erreur API: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Récupérer toutes les alertes citoyennes validées
+   */
+  async getValidatedAlerts(): Promise<ValidatedAlertsResponse> {
+    const response = await fetch(`${this.baseUrl}/firefighter-alerts/validated`, {
+      method: 'GET',
+      headers: this.getHeaders(),
+    })
+
+    if (!response.ok) {
+      throw new Error(`Erreur API: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Récupérer les détails d'une alerte citoyenne
+   */
+  async getAlertDetails(alertId: number): Promise<AlertDetailsResponse> {
+    const response = await fetch(`${this.baseUrl}/firefighter-alerts/${alertId}/details`, {
+      method: 'GET',
+      headers: this.getHeaders(),
+    })
+
+    if (!response.ok) {
+      throw new Error(`Erreur API: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Mettre à jour le statut d'une alerte citoyenne
+   */
+  async updateAlertStatus(
+    alertId: number,
+    status: string,
+    firefighterId?: number
+  ): Promise<UpdateStatusResponse> {
+    const formData = new FormData()
+    formData.append('status', status)
+    if (firefighterId) {
+      formData.append('firefighter_id', firefighterId.toString())
+    }
+
+    const response = await fetch(`${this.baseUrl}/firefighter-alerts/${alertId}/status`, {
+      method: 'PUT',
       headers: {
         'Authorization': `Bearer ${this.getAuthToken()}`,
       },

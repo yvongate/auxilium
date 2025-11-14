@@ -187,37 +187,25 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col">
+    <div className="h-full flex flex-col bg-gray-50">
       {/* Header */}
-      <header className="bg-red-600 text-white p-4 shadow-lg">
+      <header className="bg-red-600 text-white p-6 shadow-lg">
         <div className="flex justify-between items-center">
           <div>
-            <h1 className="text-2xl font-bold">Dashboard Pompiers</h1>
-            <p className="text-red-100">
+            <h1 className="text-2xl font-bold">Urgences Actives</h1>
+            <p className="text-red-100 text-sm">
               {firefighterInfo ? `${firefighterInfo.rank} ${firefighterInfo.name} - ${firefighterInfo.station}` : 'Chargement...'}
             </p>
           </div>
-          <div className="flex items-center space-x-4">
-            <div className="text-right">
-              <div className="text-sm text-red-100">Signalements actifs</div>
-              <div className="text-2xl font-bold">{emergencies.length}</div>
-            </div>
-            <button 
-              onClick={() => {
-                localStorage.removeItem('firefighter_token')
-                localStorage.removeItem('firefighter_id')
-                window.location.href = '/login'
-              }}
-              className="bg-red-700 hover:bg-red-800 px-4 py-2 rounded-md transition-colors"
-            >
-              Déconnexion
-            </button>
+          <div className="text-right">
+            <div className="text-sm text-red-100">Signalements actifs</div>
+            <div className="text-2xl font-bold">{emergencies.length}</div>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <div className="flex-1 p-6 bg-gray-50 overflow-y-auto">
+      <div className="flex-1 p-6 overflow-y-auto">
         <div className="max-w-7xl mx-auto">
           {/* Statistiques rapides */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">

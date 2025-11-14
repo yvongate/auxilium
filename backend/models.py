@@ -212,3 +212,57 @@ class Call(Base):
     # Relations
     session = relationship("EmergencySession", back_populates="calls")
     operator = relationship("Operator", back_populates="calls")
+
+
+# Enum pour le statut des alertes pompier
+class AlertStatus(enum.Enum):
+    en_attente = "en_attente"  # En attente de validation IA
+    validee = "validee"  # Validée par l'IA
+    rejetee = "rejetee"  # Rejetée par l'IA
+    traitee = "traitee"  # Vue et traitée par un pompier
+    cloturee = "cloturee"  # Clôturée
+
+
+class FirefighterAlert(Base):
+    """
+    Alerte pompier : Permet à n'importe qui de signaler une urgence (sans être victime)
+    Différence avec EmergencySession : PAS d'appel vidéo, juste signalement
+    """
+    __tablename__ = "firefighter_alerts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    reporter_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))  # Citoyen qui signale
+    status = Column(Enum(AlertStatus), default=AlertStatus.en_attente)
+
+    # Média
+    photo_url = Column(Text)
+    audio_url = Column(Text)
+    transcript = Column(Text)
+
+    # Analyse IA
+    ia_result = Column(Text)  # JSON du résultat IA
+    ia_reason = Column(Text)  # Raison si rejetée
+
+    # Localisation
+    location_lat = Column(Float)
+    location_lng = Column(Float)
+    address = Column(Text)
+
+    # Timestamps
+    created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+    treated_at = Column(TIMESTAMP(timezone=True))  # Quand un pompier l'a vue
+    closed_at = Column(TIMESTAMP(timezone=True))
+
+    # Pompier qui a traité
+    treated_by_firefighter_id = Column(Integer, ForeignKey("firefighters.id", ondelete="SET NULL"))
+
+    # Relations
+    reporter = relationship("User", foreign_keys=[reporter_id])
+    treated_by = relationship("Firefighter", foreign_keys=[treated_by_firefighter_id])
+
+    __table_args__ = (
+        Index("idx_alert_status", "status"),
+        Index("idx_alert_reporter", "reporter_id"),
+        Index("idx_alert_created", "created_at"),
+    )
