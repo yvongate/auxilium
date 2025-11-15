@@ -398,14 +398,14 @@ export default function VideoCallModal({
 
     try {
       // 1. Récupérer les infos de la session pour obtenir l'user_id
-      const sessionResponse = await fetch(`https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}`)
+      const sessionResponse = await fetch(`https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}/details`)
       if (!sessionResponse.ok) {
         alert('Impossible de récupérer les informations de la session')
         return
       }
 
       const sessionData = await sessionResponse.json()
-      const userId = sessionData.user_id
+      const userId = sessionData.session.user_id
 
       // 2. Bloquer l'utilisateur
       const blockResponse = await fetch(`https://auxilium-backend.onrender.com/users/${userId}/block`, {
@@ -559,19 +559,6 @@ export default function VideoCallModal({
             title={isAudioEnabled ? 'Couper le micro' : 'Activer le micro'}
           >
             {isAudioEnabled ? <Mic className="h-6 w-6" /> : <MicOff className="h-6 w-6" />}
-          </button>
-
-          {/* Caméra */}
-          <button
-            onClick={toggleVideo}
-            className={`p-4 rounded-full transition-all ${
-              isVideoEnabled
-                ? 'bg-gray-700 hover:bg-gray-600 text-white'
-                : 'bg-red-600 hover:bg-red-700 text-white'
-            }`}
-            title={isVideoEnabled ? 'Couper la caméra' : 'Activer la caméra'}
-          >
-            {isVideoEnabled ? <Video className="h-6 w-6" /> : <VideoOff className="h-6 w-6" />}
           </button>
 
           {/* Haut-parleur */}

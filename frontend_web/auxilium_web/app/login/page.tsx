@@ -9,9 +9,6 @@ export default function LoginPage() {
       <div className="flex flex-col gap-4 p-6 md:p-10">
         <div className="flex justify-center gap-2 md:justify-start">
           <a href="#" className="flex items-center gap-2 font-medium">
-            <div className="bg-red-600 text-white flex size-8 items-center justify-center rounded-md">
-              <Shield className="size-5" />
-            </div>
             <span className="text-xl font-bold text-red-600">Auxilium</span>
           </a>
         </div>
