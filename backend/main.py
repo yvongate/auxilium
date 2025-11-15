@@ -764,6 +764,10 @@ async def create_emergency_session(
             result = ai_result.get("result", {})
             session.ia_result = str(result)
 
+            # Remplacer transcript par description courte IA (plus lisible pour pompiers)
+            ia_description = result.get("description", transcription[:100])
+            session.transcript = ia_description
+
             # Logique de priorisation basée sur l'IA
             # Compatibilité avec différents formats IA (urgence_pompiers OU is_emergency)
             is_urgent = result.get("urgence_pompiers") or result.get("is_emergency")
@@ -1167,6 +1171,10 @@ async def create_firefighter_alert(
             is_emergency = result_data.get("urgence_pompiers") or result_data.get("is_emergency", False)
 
             alert.ia_result = json.dumps(result_data, ensure_ascii=False)
+
+            # Remplacer transcript par description courte IA (plus lisible pour pompiers)
+            ia_description = result_data.get("description", transcript[:100] if transcript else "")
+            alert.transcript = ia_description
 
             if is_emergency:
                 alert.status = AlertStatus.validee

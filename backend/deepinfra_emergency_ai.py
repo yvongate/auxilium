@@ -106,7 +106,7 @@ Réponds en JSON (en français):
     "gravite": "critique|elevee|moyenne|faible|aucune",
     "services_requis": ["pompiers", "samu", "police"],
     "niveau_danger": "imminent|present|potentiel|aucun",
-    "description": "Description simple de la situation",
+    "description": "ULTRA COURT - 5-10 mots max (ex: 'Incendie appartement fumée', 'Personne blessée au sol', 'Accident 2 voitures')",
     "action_recommandee": "Ce que tu recommandes"
 }}
 
