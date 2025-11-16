@@ -361,14 +361,15 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
     setCallStatus('disconnected');
     Alert.alert(
       'Appel terminé',
-      'Le pompier s\'est déconnecté. L\'appel est terminé.',
+      'Le pompier a raccroché. Vous pouvez continuer la conversation par chat.',
       [{
-        text: 'OK',
+        text: 'Ouvrir le chat',
         onPress: () => {
           cleanup();
-          navigation.reset({
-            index: 0,
-            routes: [{ name: 'Main' as never }],
+          // Naviguer vers le chat au lieu de retourner à Main
+          navigation.replace('EmergencyChat', {
+            sessionId: sessionId,
+            userId: userId,
           });
         }
       }]

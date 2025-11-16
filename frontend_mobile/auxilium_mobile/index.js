@@ -8,6 +8,7 @@ import OnboardingScreen from "./src/screens/Onboardingscreen";
 import UserInfoScreen from "./src/screens/UserInfoScreen";
 import MainTabNavigator from "./src/navigation/MainTabNavigator";
 import VideoCallScreen from "./src/screens/VideoCallScreen";
+import EmergencyChatScreen from "./src/screens/EmergencyChatScreen";
 
 const Stack = createNativeStackNavigator();
 
@@ -32,6 +33,7 @@ function RootStack() {
       <Stack.Screen name="UserInfo" component={UserInfoScreen} />
       <Stack.Screen name="Main" component={MainTabNavigator} />
       <Stack.Screen name="VideoCall" component={VideoCallScreen} />
+      <Stack.Screen name="EmergencyChat" component={EmergencyChatScreen} />
     </Stack.Navigator>
   );
 }

@@ -228,3 +228,13 @@ class WebSocketService {
 
 // Export singleton
 export const websocketService = new WebSocketService();
+
+/**
+ * Créer une connexion WebSocket simple pour le chat utilisateur
+ * (utilisé dans EmergencyChatScreen pour recevoir les messages)
+ */
+export function createUserWebSocket(sessionId: number, userId: number): WebSocket {
+  const WS_BASE_URL = 'wss://auxilium-backend.onrender.com';
+  const ws = new WebSocket(`${WS_BASE_URL}/ws/user/${sessionId}/${userId}`);
+  return ws;
+}
