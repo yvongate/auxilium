@@ -1,10 +1,11 @@
 "use client"
 
 import { useState, useEffect } from 'react'
-import { Shield, BellRing, MapPin, Users, Flame, Phone, AlertCircle } from 'lucide-react'
+import { Shield, BellRing, MapPin, Users, Flame, Phone, AlertCircle, MessageCircle } from 'lucide-react'
 import { api, EmergencySession } from '@/lib/api'
 import EmergencyDetailsModal from '@/components/EmergencyDetailsModal'
 import VideoCallModal from '@/components/VideoCallModal'
+import ChatModal from '@/components/ChatModal'
 
 export default function DashboardPage() {
   const [firefighterInfo, setFirefighterInfo] = useState<any>(null)
@@ -14,6 +15,8 @@ export default function DashboardPage() {
   const [selectedEmergency, setSelectedEmergency] = useState<EmergencySession | null>(null)
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false)
   const [isVideoCallOpen, setIsVideoCallOpen] = useState(false)
+  const [isChatModalOpen, setIsChatModalOpen] = useState(false)
+  const [selectedChatSession, setSelectedChatSession] = useState<EmergencySession | null>(null)
   const [activeCallSessionId, setActiveCallSessionId] = useState<number | null>(null)
   const [ws, setWs] = useState<WebSocket | null>(null)
 
@@ -184,6 +187,20 @@ export default function DashboardPage() {
     setIsVideoCallOpen(false)
     setActiveCallSessionId(null)
     loadEmergencies()
+  }
+
+  const handleOpenChat = async (emergency: EmergencySession) => {
+    try {
+      // Charger les détails complets avec les infos utilisateur
+      const details = await api.getSessionDetails(emergency.id)
+      setSelectedChatSession(details.session)
+      setIsChatModalOpen(true)
+    } catch (error) {
+      console.error('Erreur chargement session pour chat:', error)
+      // Fallback: ouvrir quand même avec les données de base
+      setSelectedChatSession(emergency)
+      setIsChatModalOpen(true)
+    }
   }
 
   return (
@@ -367,13 +384,25 @@ export default function DashboardPage() {
                         )}
 
                         {(emergency.status === 'en_cours_appel' || emergency.status === 'en_suivi') && (
-                          <button
-                            onClick={() => handleStartCall(emergency.id)}
-                            className="w-full px-4 py-3 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2"
-                          >
-                            <Phone className="h-5 w-5" />
-                            Rejoindre l'appel
-                          </button>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => handleStartCall(emergency.id)}
+                              className="flex-1 px-4 py-3 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                            >
+                              <Phone className="h-5 w-5" />
+                              Rappeler
+                            </button>
+
+                            {emergency.status === 'en_suivi' && (
+                              <button
+                                onClick={() => handleOpenChat(emergency)}
+                                className="flex-1 px-4 py-3 bg-orange-500 text-white font-bold rounded-lg hover:bg-orange-600 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                              >
+                                <MessageCircle className="h-5 w-5" />
+                                Ouvrir chat
+                              </button>
+                            )}
+                          </div>
                         )}
 
                         <button
@@ -409,6 +438,16 @@ export default function DashboardPage() {
           firefighterId={firefighterInfo.id}
           isOpen={isVideoCallOpen}
           onClose={handleCloseVideoCall}
+        />
+      )}
+
+      {selectedChatSession && (
+        <ChatModal
+          session={selectedChatSession}
+          isOpen={isChatModalOpen}
+          onClose={() => setIsChatModalOpen(false)}
+          onStartCall={handleStartCall}
+          ws={ws}
         />
       )}
     </div>

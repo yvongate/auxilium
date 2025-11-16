@@ -226,6 +226,68 @@ class WebRTCSignalingServer:
         # Notifier tous les pompiers pour qu'ils retirent la session du dashboard
         await self.broadcast_emergency_status_change(session_id, "cloture")
 
+    async def broadcast_chat_message(
+        self,
+        session_id: int,
+        message_id: int,
+        sender_type: str,
+        sender_id: int,
+        sender_name: str,
+        text: str = None,
+        media_url: str = None,
+        media_type: str = None,
+        timestamp: str = None
+    ):
+        """
+        Broadcaster un message chat à tous les participants d'une session (pompier + utilisateur)
+        """
+        message_data = {
+            "type": "chat_message",
+            "data": {
+                "session_id": session_id,
+                "message_id": message_id,
+                "sender_type": sender_type,
+                "sender_id": sender_id,
+                "sender_name": sender_name,
+                "timestamp": timestamp or datetime.utcnow().isoformat()
+            }
+        }
+
+        # Ajouter le texte ou le média selon le type de message
+        if text:
+            message_data["data"]["text"] = text
+        if media_url:
+            message_data["data"]["media_url"] = media_url
+            message_data["data"]["media_type"] = media_type
+
+        logger.info(f"💬 Broadcast chat message #{message_id} pour session {session_id}")
+
+        # Envoyer au pompier et à l'utilisateur de cette session
+        if session_id in self.active_connections:
+            conn = self.active_connections[session_id]
+
+            # Envoyer à l'utilisateur
+            if "user" in conn:
+                try:
+                    await conn["user"].send_json(message_data)
+                    logger.info(f"✅ Message chat envoyé à l'utilisateur de session {session_id}")
+                except Exception as e:
+                    logger.error(f"❌ Erreur envoi chat à user: {e}")
+
+            # Envoyer au pompier
+            if "firefighter" in conn:
+                try:
+                    await conn["firefighter"].send_json(message_data)
+                    logger.info(f"✅ Message chat envoyé au pompier de session {session_id}")
+                except Exception as e:
+                    logger.error(f"❌ Erreur envoi chat à firefighter: {e}")
+        else:
+            logger.warning(f"⚠️ Session {session_id} n'a pas de connexions actives pour le chat")
+
+    async def broadcast_session_cancelled(self, session_id: int):
+        """Notifier tous les pompiers qu'une session a été annulée par l'utilisateur"""
+        await self.broadcast_emergency_status_change(session_id, "cloture")
+
     async def relay_webrtc_signal(self, session_id: int, from_role: str, signal_data: dict):
         """
         Relayer les signaux WebRTC (offer, answer, ice-candidate) entre pompier et utilisateur

@@ -151,11 +151,17 @@ class SessionUpdate(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     session_id = Column(Integer, ForeignKey("emergency_sessions.id", ondelete="CASCADE"), nullable=False)
-    update_type = Column(Text, nullable=False)  # photo, audio, position, message, call_started, call_ended
+    update_type = Column(Text, nullable=False)  # photo, audio, position, message, call_started, call_ended, chat_text, chat_photo, chat_video, system_message
     content_url = Column(Text)
     text = Column(Text)
     latitude = Column(Float)
     longitude = Column(Float)
+
+    # Nouveaux champs pour le chat
+    sender_id = Column(Integer)  # ID de l'utilisateur ou du pompier
+    sender_type = Column(Text)  # 'user' ou 'firefighter'
+    is_read = Column(Boolean, default=False)  # Pour les checkmarks ✓✓
+
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
     # Relations
@@ -163,6 +169,7 @@ class SessionUpdate(Base):
 
     __table_args__ = (
         Index("idx_updates_session", "session_id"),
+        Index("idx_updates_type", "update_type"),
     )
 
 

@@ -254,6 +254,114 @@ class AuxiliumAPI {
   }
 
   /**
+   * Envoyer un message texte dans le chat d'une session
+   */
+  async sendChatMessage(
+    sessionId: number,
+    senderId: number,
+    senderType: string,
+    text: string
+  ): Promise<any> {
+    const formData = new FormData()
+    formData.append('sender_id', senderId.toString())
+    formData.append('sender_type', senderType)
+    formData.append('text', text)
+
+    const response = await fetch(
+      `${this.baseUrl}/emergency-sessions/${sessionId}/chat/message`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${this.getAuthToken()}`
+        },
+        body: formData
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`Erreur envoi message: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Uploader une photo ou vidéo dans le chat
+   */
+  async uploadChatMedia(
+    sessionId: number,
+    senderId: number,
+    senderType: string,
+    mediaType: 'photo' | 'video',
+    file: File
+  ): Promise<any> {
+    const formData = new FormData()
+    formData.append('sender_id', senderId.toString())
+    formData.append('sender_type', senderType)
+    formData.append('media_type', mediaType)
+    formData.append('file', file)
+
+    const response = await fetch(
+      `${this.baseUrl}/emergency-sessions/${sessionId}/chat/media`,
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${this.getAuthToken()}`
+        },
+        body: formData
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`Erreur upload média: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Récupérer l'historique des messages chat d'une session
+   */
+  async getChatMessages(sessionId: number, limit: number = 100, offset: number = 0): Promise<any> {
+    const response = await fetch(
+      `${this.baseUrl}/emergency-sessions/${sessionId}/chat/messages?limit=${limit}&offset=${offset}`,
+      {
+        method: 'GET',
+        headers: this.getHeaders()
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`Erreur récupération messages: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Clôturer une session d'urgence
+   */
+  async closeEmergency(sessionId: number, data: { firefighter_id: number }): Promise<any> {
+    const response = await fetch(
+      `${this.baseUrl}/emergency-sessions/${sessionId}/close`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.getAuthToken()}`
+        },
+        body: JSON.stringify(data)
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`Erreur clôture urgence: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
    * Créer une connexion WebSocket pour un pompier
    */
   createFirefighterWebSocket(firefighterId: number): WebSocket {

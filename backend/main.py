@@ -1085,6 +1085,226 @@ async def auto_cancel_expired_emergencies(db: Session = Depends(get_db)):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# 💬 ENDPOINTS CHAT URGENCE (pompier ↔ victime)
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.post("/emergency-sessions/{session_id}/chat/message")
+async def send_chat_message(
+    session_id: int,
+    sender_id: int = Form(...),
+    sender_type: str = Form(...),  # 'user' ou 'firefighter'
+    text: str = Form(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Envoyer un message texte dans le chat d'une session d'urgence
+    """
+    try:
+        # Vérifier que la session existe
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Vérifier que la session n'est pas clôturée
+        if session.status == SessionStatus.cloture:
+            raise HTTPException(status_code=400, detail="Session clôturée, chat non disponible")
+
+        # Créer le message dans session_updates
+        chat_message = SessionUpdate(
+            session_id=session_id,
+            update_type="chat_text",
+            text=text,
+            sender_id=sender_id,
+            sender_type=sender_type,
+            is_read=False
+        )
+        db.add(chat_message)
+        db.commit()
+        db.refresh(chat_message)
+
+        print(f"💬 Message chat #{chat_message.id} envoyé par {sender_type} {sender_id} dans session {session_id}")
+
+        # Récupérer le nom de l'expéditeur
+        sender_name = "Utilisateur"
+        if sender_type == "firefighter":
+            firefighter = db.query(Firefighter).filter(Firefighter.id == sender_id).first()
+            sender_name = firefighter.name if firefighter else "Pompier"
+        elif sender_type == "user":
+            user = db.query(User).filter(User.id == sender_id).first()
+            sender_name = user.full_name if user and user.full_name else "Utilisateur"
+
+        # Broadcaster le message via WebSocket
+        await signaling_server.broadcast_chat_message(
+            session_id=session_id,
+            message_id=chat_message.id,
+            sender_type=sender_type,
+            sender_id=sender_id,
+            sender_name=sender_name,
+            text=text,
+            timestamp=chat_message.created_at.isoformat()
+        )
+
+        return {
+            "success": True,
+            "message_id": chat_message.id,
+            "created_at": chat_message.created_at.isoformat()
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur envoi message chat: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Erreur envoi message: {str(e)}")
+
+
+@app.post("/emergency-sessions/{session_id}/chat/media")
+async def upload_chat_media(
+    session_id: int,
+    sender_id: int = Form(...),
+    sender_type: str = Form(...),  # 'user' ou 'firefighter'
+    media_type: str = Form(...),  # 'photo' ou 'video'
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Uploader une photo ou vidéo dans le chat d'une session d'urgence
+    """
+    try:
+        # Vérifier que la session existe
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Vérifier que la session n'est pas clôturée
+        if session.status == SessionStatus.cloture:
+            raise HTTPException(status_code=400, detail="Session clôturée, chat non disponible")
+
+        # Upload du fichier sur Supabase
+        folder = f"chat/session_{session_id}"
+        if media_type == "photo":
+            media_url = await supabase_service.upload_file(file, folder, "chat_photo")
+        elif media_type == "video":
+            media_url = await supabase_service.upload_file(file, folder, "chat_video")
+        else:
+            raise HTTPException(status_code=400, detail="Type de média invalide (photo ou video)")
+
+        if not media_url:
+            raise HTTPException(status_code=500, detail="Erreur upload média")
+
+        # Créer le message dans session_updates
+        update_type = "chat_photo" if media_type == "photo" else "chat_video"
+        chat_media = SessionUpdate(
+            session_id=session_id,
+            update_type=update_type,
+            content_url=media_url,
+            sender_id=sender_id,
+            sender_type=sender_type,
+            is_read=False
+        )
+        db.add(chat_media)
+        db.commit()
+        db.refresh(chat_media)
+
+        print(f"📷 Média chat #{chat_media.id} uploadé par {sender_type} {sender_id} dans session {session_id}")
+
+        # Récupérer le nom de l'expéditeur
+        sender_name = "Utilisateur"
+        if sender_type == "firefighter":
+            firefighter = db.query(Firefighter).filter(Firefighter.id == sender_id).first()
+            sender_name = firefighter.name if firefighter else "Pompier"
+        elif sender_type == "user":
+            user = db.query(User).filter(User.id == sender_id).first()
+            sender_name = user.full_name if user and user.full_name else "Utilisateur"
+
+        # Broadcaster le média via WebSocket
+        await signaling_server.broadcast_chat_message(
+            session_id=session_id,
+            message_id=chat_media.id,
+            sender_type=sender_type,
+            sender_id=sender_id,
+            sender_name=sender_name,
+            media_url=media_url,
+            media_type=media_type,
+            timestamp=chat_media.created_at.isoformat()
+        )
+
+        return {
+            "success": True,
+            "message_id": chat_media.id,
+            "media_url": media_url,
+            "created_at": chat_media.created_at.isoformat()
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur upload média chat: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Erreur upload média: {str(e)}")
+
+
+@app.get("/emergency-sessions/{session_id}/chat/messages")
+async def get_chat_messages(
+    session_id: int,
+    limit: int = 100,
+    offset: int = 0,
+    db: Session = Depends(get_db)
+):
+    """
+    Récupérer l'historique des messages chat d'une session d'urgence
+    """
+    try:
+        # Vérifier que la session existe
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Récupérer tous les messages de type chat
+        chat_types = ["chat_text", "chat_photo", "chat_video", "system_message"]
+        messages = db.query(SessionUpdate).filter(
+            SessionUpdate.session_id == session_id,
+            SessionUpdate.update_type.in_(chat_types)
+        ).order_by(SessionUpdate.created_at.asc()).offset(offset).limit(limit).all()
+
+        # Formatter les messages
+        formatted_messages = []
+        for msg in messages:
+            sender_name = "Système"
+            if msg.sender_type == "firefighter":
+                firefighter = db.query(Firefighter).filter(Firefighter.id == msg.sender_id).first()
+                sender_name = firefighter.name if firefighter else "Pompier"
+            elif msg.sender_type == "user":
+                user = db.query(User).filter(User.id == msg.sender_id).first()
+                sender_name = user.full_name if user and user.full_name else "Utilisateur"
+
+            formatted_messages.append({
+                "id": msg.id,
+                "type": msg.update_type,
+                "text": msg.text,
+                "media_url": msg.content_url,
+                "sender_id": msg.sender_id,
+                "sender_type": msg.sender_type,
+                "sender_name": sender_name,
+                "is_read": msg.is_read,
+                "created_at": msg.created_at.isoformat()
+            })
+
+        return {
+            "success": True,
+            "session_id": session_id,
+            "messages": formatted_messages,
+            "count": len(formatted_messages)
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"❌ Erreur récupération messages chat: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Erreur récupération messages: {str(e)}")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # 🚨 ENDPOINTS ALERTES POMPIER (sans appel vidéo)
 # ═══════════════════════════════════════════════════════════════════════════
 
