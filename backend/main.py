@@ -1424,6 +1424,81 @@ async def ban_device(
         raise HTTPException(status_code=500, detail=f"Erreur bannissement: {str(e)}")
 
 
+@app.post("/users/{user_id}/block")
+async def block_user(
+    user_id: int,
+    request: dict,
+    db: Session = Depends(get_db)
+):
+    """
+    Bloquer un utilisateur (utilisé par les pompiers depuis VideoCallModal)
+    Récupère le device_id et apple_user_id de l'utilisateur et les bannit
+    """
+    try:
+        # Récupérer l'utilisateur
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
+
+        # Récupérer firefighter_id, reason et session_id depuis le body
+        firefighter_id = request.get("blocked_by")
+        reason = request.get("reason", "Faux signalement d'urgence")
+        session_id = request.get("session_id")
+
+        if not firefighter_id:
+            raise HTTPException(status_code=400, detail="blocked_by (firefighter_id) requis")
+
+        # Vérifier si déjà banni
+        ban_filters = []
+        if user.device_id:
+            ban_filters.append(BannedDevice.device_id == user.device_id)
+        if user.apple_user_id:
+            ban_filters.append(BannedDevice.apple_user_id == user.apple_user_id)
+
+        if ban_filters:
+            existing_ban = db.query(BannedDevice).filter(or_(*ban_filters)).first()
+            if existing_ban:
+                return {
+                    "success": True,
+                    "message": "Utilisateur déjà banni",
+                    "already_banned": True
+                }
+
+        # Créer le bannissement
+        banned = BannedDevice(
+            device_id=user.device_id,
+            apple_user_id=user.apple_user_id,
+            user_id=user_id,
+            reason=reason,
+            firefighter_id=firefighter_id,
+            notes=f"Session #{session_id}" if session_id else None
+        )
+        db.add(banned)
+        db.commit()
+        db.refresh(banned)
+
+        print(f"🚫 Utilisateur #{user_id} banni par pompier #{firefighter_id}")
+        print(f"   Device ID: {user.device_id}")
+        if user.apple_user_id:
+            print(f"   Apple User ID: {user.apple_user_id}")
+        print(f"   Raison: {reason}")
+
+        return {
+            "success": True,
+            "message": "Utilisateur bloqué définitivement",
+            "user_id": user_id,
+            "device_id": user.device_id,
+            "apple_user_id": user.apple_user_id,
+            "reason": reason
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Erreur blocage: {str(e)}")
+
+
 @app.get("/admin/banned-devices")
 async def get_banned_devices(db: Session = Depends(get_db)):
     """Lister tous les appareils bannis"""
