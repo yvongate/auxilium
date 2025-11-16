@@ -153,7 +153,7 @@ export default function ChatModal({
         <div className="p-4 border-b flex items-center justify-between bg-orange-500 text-white rounded-t-lg">
           <div>
             <h2 className="text-xl font-bold">
-              💬 Chat - {session.user_name || 'Utilisateur'}
+              💬 Chat - {session.user_display_name || session.user_info?.full_name || 'Utilisateur'}
             </h2>
             <p className="text-sm text-orange-100">
               Session #{session.id} - {session.ia_result ? JSON.parse(session.ia_result).type_urgence : 'Urgence'}
