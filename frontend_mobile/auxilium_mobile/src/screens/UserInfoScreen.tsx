@@ -10,10 +10,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { Colors, Spacing, BorderRadius, Typography } from '../theme/colors';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors, Spacing, BorderRadius, Typography, Shadows } from '../theme/colors';
 import { useAuth } from '../contexts/AuthContext';
 
 interface UserInfoScreenProps {
@@ -34,19 +36,40 @@ const UserInfoScreen = () => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  // États de validation
+  const [fullNameValid, setFullNameValid] = useState(false);
+  const [ageValid, setAgeValid] = useState(false);
+  const [phoneValid, setPhoneValid] = useState(false);
+
+  // Validation en temps réel
+  const handleNameChange = (text: string) => {
+    setFullName(text);
+    setFullNameValid(text.trim().length >= 3);
+  };
+
+  const handleAgeChange = (text: string) => {
+    setAge(text);
+    const ageNum = parseInt(text);
+    setAgeValid(!isNaN(ageNum) && ageNum >= 1 && ageNum <= 120);
+  };
+
+  const handlePhoneChange = (text: string) => {
+    setPhoneNumber(text);
+    setPhoneValid(text.trim().length >= 8);
+  };
+
   const validateInputs = (): boolean => {
-    if (!fullName.trim()) {
-      Alert.alert('Erreur', 'Veuillez entrer votre nom complet');
+    if (!fullNameValid) {
+      Alert.alert('Erreur', 'Veuillez entrer votre nom complet (minimum 3 caractères)');
       return false;
     }
 
-    const ageNum = parseInt(age);
-    if (!age.trim() || isNaN(ageNum) || ageNum < 1 || ageNum > 120) {
+    if (!ageValid) {
       Alert.alert('Erreur', 'Veuillez entrer un âge valide (1-120)');
       return false;
     }
 
-    if (!phoneNumber.trim() || phoneNumber.length < 8) {
+    if (!phoneValid) {
       Alert.alert('Erreur', 'Veuillez entrer un numéro de téléphone valide (minimum 8 chiffres)');
       return false;
     }
@@ -103,6 +126,10 @@ const UserInfoScreen = () => {
     }
   };
 
+  // Calculer la progression
+  const filledFields = [fullNameValid, ageValid, phoneValid].filter(Boolean).length;
+  const progress = (filledFields / 3) * 100;
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
@@ -112,42 +139,66 @@ const UserInfoScreen = () => {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
           <View style={styles.content}>
             {/* Header */}
             <View style={styles.header}>
+              <View style={styles.iconContainer}>
+                <Ionicons name="clipboard-outline" size={32} color={Colors.primary} />
+              </View>
               <Text style={styles.title}>Vos informations</Text>
               <Text style={styles.subtitle}>
                 Pour une meilleure prise en charge en cas d'urgence
               </Text>
+
+              {/* Progress indicator */}
+              <View style={styles.progressContainer}>
+                <View style={styles.progressBar}>
+                  <View style={[styles.progressFill, { width: `${progress}%` }]} />
+                </View>
+                <Text style={styles.progressText}>{filledFields}/3 champs remplis</Text>
+              </View>
             </View>
 
             {/* Form */}
             <View style={styles.form}>
-              {/* Full Name */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Nom complet</Text>
+              {/* Full Name Card */}
+              <View style={[styles.inputCard, fullNameValid && styles.inputCardValid]}>
+                <View style={styles.labelRow}>
+                  <Ionicons name="person" size={20} color={Colors.primary} />
+                  <Text style={styles.label}>Nom complet</Text>
+                  {fullNameValid && (
+                    <Ionicons name="checkmark-circle" size={20} color={Colors.success} style={styles.checkmark} />
+                  )}
+                </View>
                 <TextInput
                   style={styles.input}
-                  placeholder="Entrez votre nom complet"
+                  placeholder="Ex: Jean Dupont"
                   placeholderTextColor={Colors.text.disabled}
                   value={fullName}
-                  onChangeText={setFullName}
+                  onChangeText={handleNameChange}
                   autoCapitalize="words"
                   returnKeyType="next"
                   editable={!isLoading}
                 />
               </View>
 
-              {/* Age */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Âge</Text>
+              {/* Age Card */}
+              <View style={[styles.inputCard, ageValid && styles.inputCardValid]}>
+                <View style={styles.labelRow}>
+                  <Ionicons name="calendar" size={20} color={Colors.primary} />
+                  <Text style={styles.label}>Âge</Text>
+                  {ageValid && (
+                    <Ionicons name="checkmark-circle" size={20} color={Colors.success} style={styles.checkmark} />
+                  )}
+                </View>
                 <TextInput
                   style={styles.input}
-                  placeholder="Entrez votre âge"
+                  placeholder="Ex: 25"
                   placeholderTextColor={Colors.text.disabled}
                   value={age}
-                  onChangeText={setAge}
+                  onChangeText={handleAgeChange}
                   keyboardType="number-pad"
                   returnKeyType="next"
                   maxLength={3}
@@ -155,40 +206,55 @@ const UserInfoScreen = () => {
                 />
               </View>
 
-              {/* Phone Number */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Numéro de téléphone</Text>
+              {/* Phone Number Card */}
+              <View style={[styles.inputCard, phoneValid && styles.inputCardValid]}>
+                <View style={styles.labelRow}>
+                  <Ionicons name="call" size={20} color={Colors.primary} />
+                  <Text style={styles.label}>Numéro de téléphone</Text>
+                  {phoneValid && (
+                    <Ionicons name="checkmark-circle" size={20} color={Colors.success} style={styles.checkmark} />
+                  )}
+                </View>
                 <TextInput
                   style={styles.input}
                   placeholder="Ex: 0701020304"
                   placeholderTextColor={Colors.text.disabled}
                   value={phoneNumber}
-                  onChangeText={setPhoneNumber}
+                  onChangeText={handlePhoneChange}
                   keyboardType="phone-pad"
                   returnKeyType="done"
                   editable={!isLoading}
+                  onSubmitEditing={handleSubmit}
                 />
+              </View>
+
+              {/* Info Banner */}
+              <View style={styles.infoBanner}>
+                <Ionicons name="information-circle" size={20} color="#1976D2" />
+                <Text style={styles.infoBannerText}>
+                  Ces informations permettront aux secours de mieux vous identifier et vous porter assistance.
+                </Text>
               </View>
 
               {/* Submit Button */}
               <TouchableOpacity
-                style={[styles.button, isLoading && styles.buttonDisabled]}
+                style={[
+                  styles.button,
+                  (isLoading || !fullNameValid || !ageValid || !phoneValid) && styles.buttonDisabled
+                ]}
                 onPress={handleSubmit}
-                disabled={isLoading}
-                activeOpacity={0.7}
+                disabled={isLoading || !fullNameValid || !ageValid || !phoneValid}
+                activeOpacity={0.8}
               >
                 {isLoading ? (
                   <ActivityIndicator color={Colors.white} />
                 ) : (
-                  <Text style={styles.buttonText}>Continuer</Text>
+                  <>
+                    <Text style={styles.buttonText}>Continuer</Text>
+                    <Ionicons name="arrow-forward" size={20} color={Colors.white} style={{ marginLeft: 8 }} />
+                  </>
                 )}
               </TouchableOpacity>
-
-              {/* Info text */}
-              <Text style={styles.infoText}>
-                Ces informations permettront aux secours de mieux vous identifier
-                et vous porter assistance en cas d'urgence.
-              </Text>
             </View>
           </View>
         </ScrollView>
@@ -207,72 +273,131 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    paddingBottom: Spacing.xl,
   },
   content: {
     flex: 1,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.xxl,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
   },
   header: {
-    marginBottom: Spacing.xxl,
+    marginBottom: Spacing.xl,
+    alignItems: 'center',
+  },
+  iconContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.md,
   },
   title: {
     fontSize: Typography.fontSize.xxl,
     fontWeight: Typography.fontWeight.bold,
     color: Colors.text.primary,
     marginBottom: Spacing.sm,
+    textAlign: 'center',
   },
   subtitle: {
     fontSize: Typography.fontSize.md,
     color: Colors.text.secondary,
     lineHeight: Typography.fontSize.md * Typography.lineHeight.normal,
+    textAlign: 'center',
+    paddingHorizontal: Spacing.md,
+  },
+  progressContainer: {
+    width: '100%',
+    marginTop: Spacing.lg,
+  },
+  progressBar: {
+    height: 4,
+    backgroundColor: Colors.border,
+    borderRadius: BorderRadius.sm,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: Colors.primary,
+    borderRadius: BorderRadius.sm,
+  },
+  progressText: {
+    fontSize: Typography.fontSize.xs,
+    color: Colors.text.secondary,
+    marginTop: Spacing.xs,
+    textAlign: 'center',
   },
   form: {
     flex: 1,
   },
-  inputGroup: {
-    marginBottom: Spacing.lg,
+  inputCard: {
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    ...Shadows.small,
+  },
+  inputCardValid: {
+    borderColor: Colors.success,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
   },
   label: {
     fontSize: Typography.fontSize.md,
     fontWeight: Typography.fontWeight.semibold,
     color: Colors.text.primary,
-    marginBottom: Spacing.sm,
+    marginLeft: Spacing.sm,
+    flex: 1,
+  },
+  checkmark: {
+    marginLeft: 'auto',
   },
   input: {
-    backgroundColor: Colors.white,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
-    fontSize: Typography.fontSize.md,
+    fontSize: Typography.fontSize.lg,
     color: Colors.text.primary,
+    paddingVertical: Spacing.xs,
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    backgroundColor: '#E3F2FD',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    marginTop: Spacing.sm,
+    marginBottom: Spacing.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: '#90CAF9',
+  },
+  infoBannerText: {
+    flex: 1,
+    fontSize: Typography.fontSize.sm,
+    color: '#1565C0',
+    marginLeft: Spacing.sm,
+    lineHeight: Typography.fontSize.sm * Typography.lineHeight.relaxed,
   },
   button: {
     backgroundColor: Colors.primary,
     borderRadius: BorderRadius.md,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.md + 2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: Spacing.lg,
-    minHeight: 50,
+    flexDirection: 'row',
+    minHeight: 56,
+    ...Shadows.medium,
   },
   buttonDisabled: {
     backgroundColor: Colors.text.disabled,
+    ...Shadows.small,
   },
   buttonText: {
     fontSize: Typography.fontSize.lg,
     fontWeight: Typography.fontWeight.semibold,
     color: Colors.white,
-  },
-  infoText: {
-    fontSize: Typography.fontSize.sm,
-    color: Colors.text.secondary,
-    textAlign: 'center',
-    marginTop: Spacing.lg,
-    lineHeight: Typography.fontSize.sm * Typography.lineHeight.relaxed,
-    paddingHorizontal: Spacing.md,
   },
 });
 

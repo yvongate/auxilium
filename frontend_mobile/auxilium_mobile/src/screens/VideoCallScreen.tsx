@@ -656,33 +656,48 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
       {/* Contrôles */}
       <View style={styles.controls}>
         {/* Micro */}
-        <TouchableOpacity
-          onPress={toggleAudio}
-          style={[styles.controlButton, !isAudioEnabled && styles.controlButtonOff]}
-        >
-          <Ionicons
-            name={isAudioEnabled ? 'mic' : 'mic-off'}
-            size={28}
-            color="#FFFFFF"
-          />
-        </TouchableOpacity>
-
-        {/* Caméra */}
-        <TouchableOpacity
-          onPress={toggleVideo}
-          style={[styles.controlButton, !isVideoEnabled && styles.controlButtonOff]}
-        >
-          <Ionicons
-            name={isVideoEnabled ? 'videocam' : 'videocam-off'}
-            size={28}
-            color="#FFFFFF"
-          />
-        </TouchableOpacity>
+        <View style={styles.controlGroup}>
+          <TouchableOpacity
+            onPress={toggleAudio}
+            style={[styles.controlButton, !isAudioEnabled && styles.controlButtonOff]}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name={isAudioEnabled ? 'mic' : 'mic-off'}
+              size={28}
+              color="#FFFFFF"
+            />
+          </TouchableOpacity>
+          <Text style={styles.controlLabel}>
+            {isAudioEnabled ? 'Micro' : 'Muet'}
+          </Text>
+        </View>
 
         {/* Raccrocher */}
-        <TouchableOpacity onPress={endCall} style={styles.endCallButton}>
-          <Ionicons name="call" size={32} color="#FFFFFF" />
-        </TouchableOpacity>
+        <View style={styles.controlGroup}>
+          <TouchableOpacity onPress={endCall} style={styles.endCallButton} activeOpacity={0.8}>
+            <Ionicons name="call" size={32} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={styles.endCallLabel}>Raccrocher</Text>
+        </View>
+
+        {/* Caméra */}
+        <View style={styles.controlGroup}>
+          <TouchableOpacity
+            onPress={toggleVideo}
+            style={[styles.controlButton, !isVideoEnabled && styles.controlButtonOff]}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name={isVideoEnabled ? 'videocam' : 'videocam-off'}
+              size={28}
+              color="#FFFFFF"
+            />
+          </TouchableOpacity>
+          <Text style={styles.controlLabel}>
+            {isVideoEnabled ? 'Vidéo' : 'Arrêtée'}
+          </Text>
+        </View>
       </View>
 
       {/* Loading overlay during initialization */}
@@ -804,32 +819,56 @@ const styles = StyleSheet.create({
   },
   controls: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: 'space-around',
+    alignItems: 'flex-end',
     paddingVertical: 30,
-    paddingHorizontal: 20,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    gap: 20,
+    paddingHorizontal: 40,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+  },
+  controlGroup: {
+    alignItems: 'center',
   },
   controlButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
     justifyContent: 'center',
     alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
   },
   controlButtonOff: {
-    backgroundColor: '#F44336',
+    backgroundColor: '#E63946',
+  },
+  controlLabel: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    marginTop: 8,
+    fontWeight: '600',
   },
   endCallButton: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    backgroundColor: '#F44336',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#E63946',
     justifyContent: 'center',
     alignItems: 'center',
     transform: [{ rotate: '135deg' }],
+    shadowColor: '#E63946',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  endCallLabel: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    marginTop: 8,
+    fontWeight: '700',
   },
   initializingOverlay: {
     position: 'absolute',
