@@ -4,6 +4,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { Alert } from 'react-native';
 import { storageService, StoredUser } from '../services/storageService';
 
 interface AuthContextType {
@@ -48,6 +49,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             await storageService.logout();
             setUser(null);
             console.log('✅ Session locale effacée (utilisateur banni)');
+
+            // Informer l'utilisateur du bannissement
+            Alert.alert(
+              'Compte banni',
+              'Votre compte a été banni définitivement. Vous ne pouvez plus utiliser ce service.',
+              [{ text: 'OK' }]
+            );
+
             return;
           }
 
