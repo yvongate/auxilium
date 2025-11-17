@@ -29,7 +29,7 @@ Le système de résumés IA permet de **protéger les données utilisateurs** en
 │    POST /emergency-sessions/{id}/generate-summary       │
 │                                                          │
 │    • Récupération des données complètes                 │
-│    • Génération résumé avec Claude Sonnet               │
+│    • Génération résumé avec DeepInfra (Qwen3-VL)        │
 │    • Sauvegarde en EmergencySessionSummary              │
 └────────────────┬────────────────────────────────────────┘
                  │
@@ -123,7 +123,7 @@ POST https://auxilium-backend.onrender.com/cron/cleanup-old-summaries
 
 ## 📊 Structure du Résumé IA
 
-Le résumé IA généré par Claude Sonnet contient :
+Le résumé IA généré par DeepInfra (Qwen3-VL-8B-Thinking) contient :
 
 ```markdown
 # Résumé d'Intervention d'Urgence #123
@@ -272,18 +272,22 @@ class EmergencySessionSummary(Base):
 
 ### 1. Variables d'environnement
 
-Ajouter dans `backend/config.env` :
+La clé API DeepInfra est **déjà configurée** dans `backend/config.env` :
 
 ```env
-ANTHROPIC_API_KEY=sk-ant-xxx...
+DEEPINFRA_API_KEY=votre-cle-deepinfra
 ```
+
+✅ Aucune configuration supplémentaire nécessaire ! Nous utilisons la même IA que pour l'analyse d'urgence.
 
 ### 2. Installation des dépendances
 
 ```bash
 cd backend
-pip install anthropic
+pip install requests  # Déjà installé
 ```
+
+✅ Aucune dépendance supplémentaire nécessaire ! Nous utilisons `requests` qui est déjà installé.
 
 ### 3. Créer les tables
 
@@ -406,10 +410,11 @@ Les résumés IA peuvent être utilisés pour :
 
 ### Limites
 
-1. **Coût IA** : ~$0.01-0.05 par résumé (Claude Sonnet)
-   - Projection : 1000 urgences/an = $10-50/an
+1. **Coût IA** : ~$0.0002 par résumé (DeepInfra - Qwen3-VL)
+   - Projection : 1000 urgences/an = **$0.20/an** (ultra économique !)
 
-2. **Temps de génération** : 5-15 secondes par résumé
+2. **Temps de génération** : 2-5 secondes par résumé
+   - ULTRA RAPIDE, PAS DE COLD START
    - Non bloquant (peut être fait en arrière-plan)
 
 3. **Qualité du résumé** : Dépend de la qualité des données d'entrée
@@ -480,7 +485,7 @@ Pour toute question ou problème :
 
 **Ajouts :**
 - ✅ Modèle `EmergencySessionSummary`
-- ✅ Service `summary_service.py` (génération avec Claude Sonnet)
+- ✅ Service `summary_service.py` (génération avec DeepInfra - Qwen3-VL)
 - ✅ Endpoints API :
   - `POST /emergency-sessions/{id}/generate-summary`
   - `GET /emergency-summaries`
@@ -502,4 +507,4 @@ Pour toute question ou problème :
 
 **Dernière mise à jour** : 15 janvier 2025
 **Version** : 1.0.0
-**Auteur** : Claude (Anthropic)
+**IA utilisée** : DeepInfra (Qwen3-VL-8B-Thinking) - ULTRA RAPIDE, PAS DE COLD START, $0.0002/résumé

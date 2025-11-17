@@ -12,16 +12,18 @@ PROTECTION DONNÉES:
 - Conformité RGPD (pseudonymisation, droit à l'oubli)
 
 UTILISE:
-- Anthropic Claude 3.5 Sonnet pour génération de résumés de haute qualité
+- DeepInfra (Qwen3-VL-8B-Thinking) - ULTRA RAPIDE, PAS DE COLD START
+- Même IA que pour l'analyse d'urgence (cohérence)
 - Format Markdown structuré et lisible
+- Coût: ~$0.0002 par résumé (~$0.20 pour 1000 résumés)
 """
 
 import os
 import json
+import requests
 from typing import Dict, Optional
 from dotenv import load_dotenv
 from pathlib import Path
-from anthropic import Anthropic
 
 # Charger les variables d'environnement
 load_dotenv(Path(__file__).with_name("config.env"))
@@ -31,14 +33,15 @@ class SummaryService:
     """Service de génération de résumés IA pour les urgences clôturées"""
 
     def __init__(self):
-        """Initialiser le service avec la clé API Anthropic"""
-        self.api_key = os.getenv("ANTHROPIC_API_KEY")
+        """Initialiser le service avec DeepInfra"""
+        self.api_key = os.getenv("DEEPINFRA_API_KEY")
 
         if not self.api_key:
-            raise ValueError("ANTHROPIC_API_KEY manquante dans config.env")
+            raise ValueError("DEEPINFRA_API_KEY manquante dans config.env")
 
-        self.client = Anthropic(api_key=self.api_key)
-        self.model = "claude-3-5-sonnet-20241022"  # Dernier modèle Sonnet
+        self.model = "Qwen/Qwen3-VL-8B-Thinking"
+        self.api_url = "https://api.deepinfra.com/v1/openai/chat/completions"
+        self.timeout = 60
 
     def generate_summary(
         self,
@@ -90,28 +93,56 @@ class SummaryService:
             ...
         """
         try:
-            # Construire le prompt pour Claude
+            # Construire le prompt pour DeepInfra
             prompt = self._build_summary_prompt(session_data, chat_messages, ia_analysis)
 
-            # Appeler Claude pour générer le résumé
-            message = self.client.messages.create(
-                model=self.model,
-                max_tokens=4096,
-                temperature=0.3,  # Plus de créativité pour un résumé narratif de qualité
-                messages=[
+            # Préparer la requête DeepInfra (format OpenAI)
+            headers = {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json"
+            }
+
+            payload = {
+                "model": self.model,
+                "messages": [
                     {
                         "role": "user",
                         "content": prompt
                     }
-                ]
+                ],
+                "max_tokens": 4096,
+                "temperature": 0.3,  # Résumé factuel et structuré
+                "top_p": 0.9
+            }
+
+            print(f"🤖 Génération du résumé avec DeepInfra ({self.model})...")
+
+            # Appeler DeepInfra
+            response = requests.post(
+                self.api_url,
+                headers=headers,
+                json=payload,
+                timeout=self.timeout
             )
 
-            # Extraire le résumé généré
-            summary = message.content[0].text
+            response.raise_for_status()
+            result = response.json()
+
+            # Extraire le contenu (format OpenAI)
+            if "choices" in result and len(result["choices"]) > 0:
+                summary = result["choices"][0]["message"]["content"]
+            else:
+                raise Exception("Format de réponse invalide de DeepInfra")
 
             print(f"✅ Résumé IA généré avec succès ({len(summary)} caractères)")
             return summary
 
+        except requests.exceptions.Timeout:
+            print(f"❌ Timeout après {self.timeout}s")
+            raise Exception(f"Timeout: DeepInfra met trop de temps à répondre")
+        except requests.exceptions.RequestException as e:
+            print(f"❌ Erreur requête DeepInfra: {e}")
+            raise Exception(f"Erreur de connexion DeepInfra: {str(e)}")
         except Exception as e:
             print(f"❌ Erreur génération résumé IA: {e}")
             import traceback
