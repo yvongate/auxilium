@@ -233,18 +233,18 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
             <div
               className={`bg-gradient-to-br from-red-50 to-red-100 rounded-xl shadow-lg p-6 border ${
-                statusFilter === 'a_affecter' ? 'border-red-500 border-2 ring-2 ring-red-300' : 'border-red-200'
+                statusFilter === 'en_attente' ? 'border-red-500 border-2 ring-2 ring-red-300' : 'border-red-200'
               } hover:shadow-xl transition-all duration-300 cursor-pointer`}
-              onClick={() => setStatusFilter(statusFilter === 'a_affecter' ? null : 'a_affecter')}
+              onClick={() => setStatusFilter(statusFilter === 'en_attente' ? null : 'en_attente')}
             >
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-semibold text-red-700 uppercase tracking-wide">
-                    En appel {statusFilter === 'a_affecter' && '✓'}
+                    En appel {statusFilter === 'en_attente' && '✓'}
                   </p>
                   <p className="text-xs text-red-600 mt-1">Urgences en attente de prise en charge</p>
                   <p className="text-3xl font-bold text-red-900 mt-2">
-                    {emergencies.filter(e => e.status === 'a_affecter').length}
+                    {emergencies.filter(e => e.status === 'en_attente' || e.status === 'a_affecter').length}
                   </p>
                 </div>
                 <div className="p-4 bg-red-200 rounded-xl">
@@ -308,7 +308,7 @@ export default function DashboardPage() {
               {emergencies
                 .filter(e => {
                   if (!statusFilter) return true
-                  if (statusFilter === 'a_affecter') return e.status === 'a_affecter'
+                  if (statusFilter === 'en_attente') return e.status === 'en_attente' || e.status === 'a_affecter'
                   if (statusFilter === 'en_suivi') return e.status === 'en_cours_appel' || e.status === 'en_suivi'
                   return true
                 })
