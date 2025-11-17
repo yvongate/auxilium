@@ -16,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useAuth } from '../contexts/AuthContext';
 import { useEmergencyAudioRecorder } from '../services/emergencyService';
+import { networkService } from '../services/networkService';
 
 const AlertFirefighterScreen: React.FC = () => {
   const { user } = useAuth();
@@ -36,6 +37,12 @@ const AlertFirefighterScreen: React.FC = () => {
   } = useEmergencyAudioRecorder();
 
   const startAlertFlow = async () => {
+    // Vérifier la connexion Internet AVANT de commencer
+    const hasConnection = await networkService.checkConnectionWithAlert();
+    if (!hasConnection) {
+      return; // Stopper si pas de connexion
+    }
+
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
@@ -153,13 +160,14 @@ const AlertFirefighterScreen: React.FC = () => {
       } as any);
 
       console.log('🌐 Envoi au backend...');
-      // Envoyer au backend (IMPORTANT: NE PAS mettre Content-Type manuellement avec FormData!)
-      const response = await fetch(
+      // Envoyer au backend avec timeout (IMPORTANT: NE PAS mettre Content-Type manuellement avec FormData!)
+      const response = await networkService.fetchWithTimeout(
         'https://auxilium-backend.onrender.com/firefighter-alerts',
         {
           method: 'POST',
           body: formData,
-        }
+        },
+        30000 // 30 secondes timeout
       );
 
       console.log('📥 Réponse reçue:', response.status);
@@ -180,9 +188,44 @@ const AlertFirefighterScreen: React.FC = () => {
         'Votre alerte a été transmise aux pompiers. Merci de votre vigilance.',
         [{ text: 'OK', onPress: () => resetForm() }]
       );
-    } catch (error) {
+    } catch (error: any) {
       console.error('Erreur envoi alerte:', error);
-      Alert.alert('Erreur', 'Impossible d\'envoyer l\'alerte. Vérifiez votre connexion.');
+
+      // Déterminer le type d'erreur
+      let errorMessage = 'Une erreur est survenue. Veuillez réessayer.';
+
+      if (error.message) {
+        const msg = error.message.toLowerCase();
+        if (msg.includes('network') || msg.includes('fetch') || msg.includes('connexion')) {
+          networkService.showEmergencyConnectionError();
+          setIsSubmitting(false);
+          return;
+        } else if (msg.includes('timeout') || msg.includes('trop de temps')) {
+          errorMessage = 'La réponse prend trop de temps. Vérifiez votre connexion et réessayez.';
+        }
+      }
+
+      // Proposer retry en conservant photo/audio
+      Alert.alert(
+        'Erreur d\'envoi',
+        errorMessage + '\n\nVos données (photo et audio) sont conservées. Voulez-vous réessayer ?',
+        [
+          {
+            text: 'Annuler',
+            style: 'cancel',
+            onPress: () => {
+              resetForm();
+            }
+          },
+          {
+            text: 'Réessayer',
+            onPress: () => {
+              // Garder photo/audio et réessayer
+              setTimeout(() => submitAlert(), 500);
+            }
+          }
+        ]
+      );
     } finally {
       setIsSubmitting(false);
     }

@@ -1371,6 +1371,29 @@ async def create_firefighter_alert(
         print(f"🚨 NOUVELLE ALERTE POMPIER - Reporter {reporter_id}")
         print(f"{'='*80}")
 
+        # 🚫 SÉCURITÉ: Vérifier si l'utilisateur est banni
+        user = db.query(User).filter(User.id == reporter_id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
+
+        # Vérifier le bannissement par device_id ou apple_user_id
+        ban_filters = []
+        if user.device_id:
+            ban_filters.append(BannedDevice.device_id == user.device_id)
+        if user.apple_user_id:
+            ban_filters.append(BannedDevice.apple_user_id == user.apple_user_id)
+
+        if ban_filters:
+            banned_device = db.query(BannedDevice).filter(or_(*ban_filters)).first()
+            if banned_device:
+                print(f"🚫 TENTATIVE D'ALERTE PAR UTILISATEUR BANNI")
+                print(f"   Reporter ID: {reporter_id}")
+                print(f"   Raison du ban: {banned_device.reason}")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Votre compte a été banni définitivement. Vous ne pouvez plus utiliser ce service."
+                )
+
         # 1. Upload de la photo sur Supabase
         photo_url = None
         if photo:
