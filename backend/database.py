@@ -17,10 +17,11 @@ SUPABASE_DB_URL = os.getenv(
 # Créer l'engine SQLAlchemy
 engine = create_engine(
     SUPABASE_DB_URL,
-    echo=True,  # Mettre à False en production
+    echo=False,  # Désactivé en production (réduit latence)
     pool_pre_ping=True,  # Vérifie la connexion avant utilisation
     pool_size=10,
-    max_overflow=20
+    max_overflow=20,
+    pool_recycle=3600,  # Recycle connexions toutes les heures
 )
 
 # Créer la session factory
