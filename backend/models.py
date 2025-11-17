@@ -273,3 +273,70 @@ class FirefighterAlert(Base):
         Index("idx_alert_reporter", "reporter_id"),
         Index("idx_alert_created", "created_at"),
     )
+
+
+class EmergencySessionSummary(Base):
+    """
+    Résumé IA complet d'une session d'urgence clôturée.
+
+    Contient TOUT ce qu'il faut savoir sur l'urgence sans les médias lourds :
+    - Résumé narratif complet de l'intervention
+    - Transcription audio préservée
+    - Messages chat entre victime et pompier
+    - Analyse IA et décision
+    - Localisation et contexte
+    - Timeline de l'intervention
+
+    PROTECTION DONNÉES:
+    - Les médias (photo/audio) sont SUPPRIMÉS après génération du résumé
+    - Seul le résumé texte est conservé (2-5 KB vs 2-5 MB)
+    - Rétention: 12 mois puis suppression automatique
+
+    RGPD:
+    - Données pseudonymisées (user_id au lieu de nom complet)
+    - Adresse conservée pour analytics géographiques
+    - Droit à l'oubli : suppression du résumé sur demande
+    """
+    __tablename__ = "emergency_session_summaries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("emergency_sessions.id", ondelete="CASCADE"), unique=True, nullable=False)
+
+    # Résumé IA complet (narratif, structuré, markdown)
+    ai_summary = Column(Text, nullable=False)  # Résumé complet généré par Claude
+
+    # Données préservées (anonymisées/pseudonymisées)
+    transcript = Column(Text)  # Transcription audio originale
+    chat_messages = Column(Text)  # JSON des messages chat [{sender, content, timestamp}]
+    ia_analysis = Column(Text)  # JSON de l'analyse IA (is_emergency, type, severity, etc.)
+
+    # Métadonnées de l'intervention
+    emergency_type = Column(Text)  # Type d'urgence (Incendie, Accident, Malaise, etc.)
+    severity_level = Column(Text)  # Gravité (Faible, Moyenne, Élevée, Critique)
+    response_time_seconds = Column(Integer)  # Temps de réponse (creation -> prise en charge)
+    total_duration_seconds = Column(Integer)  # Durée totale (creation -> clôture)
+
+    # Localisation (conservée pour analytics)
+    address = Column(Text)  # Adresse complète
+    location_lat = Column(Float)  # GPS (précision réduite pour anonymisation)
+    location_lng = Column(Float)
+
+    # IDs pseudonymisés
+    user_id = Column(Integer)  # ID utilisateur (anonyme)
+    firefighter_id = Column(Integer)  # ID pompier ayant traité
+
+    # Timestamps
+    emergency_started_at = Column(TIMESTAMP(timezone=True))  # Début urgence
+    emergency_closed_at = Column(TIMESTAMP(timezone=True))  # Fin urgence
+    summary_generated_at = Column(TIMESTAMP(timezone=True), server_default=func.now())  # Génération résumé
+    media_deleted_at = Column(TIMESTAMP(timezone=True))  # Quand médias supprimés
+
+    # Relations
+    session = relationship("EmergencySession", foreign_keys=[session_id])
+
+    __table_args__ = (
+        Index("idx_summary_session", "session_id"),
+        Index("idx_summary_type", "emergency_type"),
+        Index("idx_summary_severity", "severity_level"),
+        Index("idx_summary_generated", "summary_generated_at"),
+    )

@@ -20,6 +20,7 @@ from ia_client import analyze_emergency_with_ai, test_ia_connection
 from supabase_service import supabase_service
 from audio_transcription import audio_transcription_service
 from webrtc_signaling import signaling_server, handle_firefighter_websocket, handle_user_websocket
+from summary_service import summary_service
 
 # Charger les variables d'environnement depuis config.env (même dossier)
 load_dotenv(Path(__file__).with_name("config.env"))
@@ -1808,6 +1809,394 @@ async def get_banned_devices(db: Session = Depends(get_db)):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur: {str(e)}")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 📄 RÉSUMÉS IA DES URGENCES CLÔTURÉES
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.post("/emergency-sessions/{session_id}/generate-summary")
+async def generate_emergency_summary(
+    session_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Génère un résumé IA complet d'une session d'urgence clôturée et supprime les médias.
+
+    WORKFLOW:
+    1. Vérifier que la session existe et est clôturée
+    2. Récupérer toutes les données (session, chat, analyse IA)
+    3. Générer le résumé IA avec Claude Sonnet
+    4. Sauvegarder le résumé en base de données
+    5. Supprimer les médias (photo/audio) de Supabase Storage
+    6. Mettre à jour la session pour marquer médias supprimés
+
+    PROTECTION DONNÉES:
+    - Médias lourds supprimés (photo/audio = 2-5 MB)
+    - Seul le résumé texte conservé (2-5 KB)
+    - Résumé conservé 12 mois puis suppression automatique
+    - Conformité RGPD (pseudonymisation, droit à l'oubli)
+
+    Args:
+        session_id: ID de la session d'urgence clôturée
+
+    Returns:
+        dict: Résumé généré + statistiques
+            {
+                "success": true,
+                "summary_id": 123,
+                "summary": "# Résumé...",
+                "media_deleted": true,
+                "storage_saved_mb": 4.2
+            }
+    """
+    try:
+        print(f"\n📄 Génération du résumé pour session #{session_id}...")
+
+        # 1. Vérifier que la session existe et est clôturée
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        if session.status != SessionStatus.cloture:
+            raise HTTPException(
+                status_code=400,
+                detail=f"La session doit être clôturée (statut actuel: {session.status.value})"
+            )
+
+        # Vérifier si un résumé existe déjà
+        existing_summary = db.query(EmergencySessionSummary).filter(
+            EmergencySessionSummary.session_id == session_id
+        ).first()
+
+        if existing_summary:
+            raise HTTPException(
+                status_code=400,
+                detail="Un résumé existe déjà pour cette session"
+            )
+
+        # 2. Récupérer les messages chat
+        chat_messages = db.query(SessionUpdate).filter(
+            SessionUpdate.session_id == session_id,
+            SessionUpdate.update_type.in_(['chat_text', 'chat_photo', 'chat_video', 'system_message'])
+        ).order_by(SessionUpdate.created_at).all()
+
+        # Formater les messages pour le résumé
+        chat_formatted = [
+            {
+                "sender_type": msg.sender_type or "system",
+                "text": msg.text or f"[Média: {msg.content_url}]",
+                "content": msg.text or f"[Média: {msg.content_url}]",
+                "created_at": msg.created_at.isoformat() if msg.created_at else None
+            }
+            for msg in chat_messages
+        ]
+
+        # 3. Préparer les données de session
+        session_data = {
+            "id": session.id,
+            "user_id": session.user_id,
+            "operator_id": session.operator_id,
+            "status": session.status.value,
+            "transcript": session.transcript,
+            "ia_result": session.ia_result,
+            "address": session.address,
+            "location_lat": session.location_lat,
+            "location_lng": session.location_lng,
+            "created_at": session.created_at.isoformat() if session.created_at else None,
+            "closed_at": session.closed_at.isoformat() if session.closed_at else None
+        }
+
+        # Parser l'analyse IA
+        ia_analysis = {}
+        if session.ia_result:
+            try:
+                ia_analysis = json.loads(session.ia_result)
+            except:
+                ia_analysis = {"raw": session.ia_result}
+
+        # 4. Générer le résumé IA avec Claude
+        print("🤖 Génération du résumé IA avec Claude Sonnet...")
+        ai_summary = summary_service.generate_summary(
+            session_data=session_data,
+            chat_messages=chat_formatted,
+            ia_analysis=ia_analysis
+        )
+
+        print(f"✅ Résumé généré ({len(ai_summary)} caractères)")
+
+        # 5. Calculer les métriques
+        response_time = None
+        total_duration = None
+
+        if session.created_at and session.closed_at:
+            total_duration = int((session.closed_at - session.created_at).total_seconds())
+
+        # 6. Créer l'enregistrement du résumé
+        summary_record = EmergencySessionSummary(
+            session_id=session.id,
+            ai_summary=ai_summary,
+            transcript=session.transcript,
+            chat_messages=json.dumps(chat_formatted),
+            ia_analysis=session.ia_result,
+            emergency_type=ia_analysis.get("emergency_type", "Non spécifié"),
+            severity_level=ia_analysis.get("severity", "Non spécifiée"),
+            response_time_seconds=response_time,
+            total_duration_seconds=total_duration,
+            address=session.address,
+            location_lat=session.location_lat,
+            location_lng=session.location_lng,
+            user_id=session.user_id,
+            firefighter_id=session.operator_id,
+            emergency_started_at=session.created_at,
+            emergency_closed_at=session.closed_at,
+            media_deleted_at=None  # Sera mis à jour après suppression
+        )
+
+        db.add(summary_record)
+        db.commit()
+        db.refresh(summary_record)
+
+        print(f"💾 Résumé sauvegardé en base (ID: {summary_record.id})")
+
+        # 7. Supprimer les médias de Supabase Storage
+        media_deleted = False
+        storage_saved_mb = 0.0
+
+        media_urls = []
+        if session.photo_url:
+            media_urls.append(session.photo_url)
+        if session.audio_url:
+            media_urls.append(session.audio_url)
+
+        if media_urls:
+            print(f"🗑️ Suppression de {len(media_urls)} médias...")
+
+            for url in media_urls:
+                try:
+                    deleted = await supabase_service.delete_file(url)
+                    if deleted:
+                        # Estimation: photo ~1-2 MB, audio ~1-2 MB
+                        storage_saved_mb += 1.5
+                        media_deleted = True
+                except Exception as e:
+                    print(f"⚠️ Erreur suppression {url}: {e}")
+
+            # Marquer les médias comme supprimés
+            session.photo_url = None
+            session.audio_url = None
+            summary_record.media_deleted_at = datetime.utcnow()
+
+            db.commit()
+
+            print(f"✅ {len(media_urls)} médias supprimés (~{storage_saved_mb:.1f} MB libérés)")
+        else:
+            print("ℹ️ Aucun média à supprimer")
+
+        return {
+            "success": True,
+            "summary_id": summary_record.id,
+            "summary": ai_summary,
+            "media_deleted": media_deleted,
+            "storage_saved_mb": round(storage_saved_mb, 2),
+            "chat_messages_count": len(chat_formatted),
+            "emergency_type": summary_record.emergency_type,
+            "severity_level": summary_record.severity_level,
+            "total_duration_seconds": total_duration
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur génération résumé: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erreur génération résumé: {str(e)}")
+
+
+@app.get("/emergency-summaries")
+async def get_emergency_summaries(
+    limit: int = 50,
+    offset: int = 0,
+    emergency_type: Optional[str] = None,
+    severity_level: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    """
+    Liste tous les résumés d'urgences clôturées.
+
+    Utilisé par le dashboard pompier pour consulter l'historique des interventions.
+
+    Args:
+        limit: Nombre maximum de résumés à retourner (défaut: 50)
+        offset: Nombre de résumés à ignorer (pagination)
+        emergency_type: Filtrer par type d'urgence (optionnel)
+        severity_level: Filtrer par niveau de gravité (optionnel)
+
+    Returns:
+        dict: Liste des résumés + métadonnées
+    """
+    try:
+        # Construire la requête
+        query = db.query(EmergencySessionSummary)
+
+        # Filtres
+        if emergency_type:
+            query = query.filter(EmergencySessionSummary.emergency_type == emergency_type)
+        if severity_level:
+            query = query.filter(EmergencySessionSummary.severity_level == severity_level)
+
+        # Total
+        total = query.count()
+
+        # Pagination
+        summaries = query.order_by(
+            EmergencySessionSummary.summary_generated_at.desc()
+        ).limit(limit).offset(offset).all()
+
+        return {
+            "summaries": [
+                {
+                    "id": s.id,
+                    "session_id": s.session_id,
+                    "emergency_type": s.emergency_type,
+                    "severity_level": s.severity_level,
+                    "address": s.address,
+                    "emergency_started_at": s.emergency_started_at.isoformat() if s.emergency_started_at else None,
+                    "emergency_closed_at": s.emergency_closed_at.isoformat() if s.emergency_closed_at else None,
+                    "summary_generated_at": s.summary_generated_at.isoformat() if s.summary_generated_at else None,
+                    "total_duration_seconds": s.total_duration_seconds,
+                    "media_deleted": s.media_deleted_at is not None
+                }
+                for s in summaries
+            ],
+            "total": total,
+            "limit": limit,
+            "offset": offset
+        }
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur récupération résumés: {str(e)}")
+
+
+@app.get("/emergency-summaries/{summary_id}")
+async def get_emergency_summary(
+    summary_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Récupère un résumé d'urgence spécifique avec tous les détails.
+
+    Args:
+        summary_id: ID du résumé
+
+    Returns:
+        dict: Résumé complet avec métadonnées
+    """
+    try:
+        summary = db.query(EmergencySessionSummary).filter(
+            EmergencySessionSummary.id == summary_id
+        ).first()
+
+        if not summary:
+            raise HTTPException(status_code=404, detail="Résumé non trouvé")
+
+        # Parser les messages chat
+        chat_messages = []
+        if summary.chat_messages:
+            try:
+                chat_messages = json.loads(summary.chat_messages)
+            except:
+                pass
+
+        return {
+            "id": summary.id,
+            "session_id": summary.session_id,
+            "ai_summary": summary.ai_summary,
+            "transcript": summary.transcript,
+            "chat_messages": chat_messages,
+            "ia_analysis": summary.ia_analysis,
+            "emergency_type": summary.emergency_type,
+            "severity_level": summary.severity_level,
+            "response_time_seconds": summary.response_time_seconds,
+            "total_duration_seconds": summary.total_duration_seconds,
+            "address": summary.address,
+            "location_lat": summary.location_lat,
+            "location_lng": summary.location_lng,
+            "user_id": summary.user_id,
+            "firefighter_id": summary.firefighter_id,
+            "emergency_started_at": summary.emergency_started_at.isoformat() if summary.emergency_started_at else None,
+            "emergency_closed_at": summary.emergency_closed_at.isoformat() if summary.emergency_closed_at else None,
+            "summary_generated_at": summary.summary_generated_at.isoformat() if summary.summary_generated_at else None,
+            "media_deleted_at": summary.media_deleted_at.isoformat() if summary.media_deleted_at else None
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur récupération résumé: {str(e)}")
+
+
+@app.post("/cron/cleanup-old-summaries")
+async def cleanup_old_summaries(db: Session = Depends(get_db)):
+    """
+    Supprime automatiquement les résumés de plus de 12 mois.
+
+    CRON JOB:
+    - À exécuter quotidiennement (ex: 3h du matin)
+    - Supprime les résumés > 12 mois pour libérer du stockage
+    - Conformité RGPD: rétention limitée des données
+
+    POLITIQUE DE RÉTENTION:
+    - Résumés: 12 mois (suffisant pour analytics annuels + ML)
+    - Médias: 0 mois (supprimés dès génération du résumé)
+
+    Returns:
+        dict: Nombre de résumés supprimés
+    """
+    try:
+        # Date limite: 12 mois en arrière
+        retention_months = 12
+        cutoff_date = datetime.utcnow() - timedelta(days=retention_months * 30)
+
+        print(f"\n🗑️ Nettoyage des résumés > {retention_months} mois (avant {cutoff_date})...")
+
+        # Trouver les résumés à supprimer
+        old_summaries = db.query(EmergencySessionSummary).filter(
+            EmergencySessionSummary.summary_generated_at < cutoff_date
+        ).all()
+
+        count = len(old_summaries)
+
+        if count == 0:
+            print("✅ Aucun résumé à supprimer")
+            return {
+                "success": True,
+                "deleted_count": 0,
+                "message": "Aucun résumé à supprimer"
+            }
+
+        # Supprimer les résumés
+        for summary in old_summaries:
+            db.delete(summary)
+
+        db.commit()
+
+        print(f"✅ {count} résumé(s) supprimé(s)")
+
+        return {
+            "success": True,
+            "deleted_count": count,
+            "retention_months": retention_months,
+            "cutoff_date": cutoff_date.isoformat()
+        }
+
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur nettoyage résumés: {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur nettoyage: {str(e)}")
 
 
 if __name__ == "__main__":

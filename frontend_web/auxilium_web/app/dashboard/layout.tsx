@@ -1,7 +1,7 @@
 "use client"
 
 import { usePathname, useRouter } from 'next/navigation'
-import { Shield, Bell } from 'lucide-react'
+import { Shield, Bell, FileText } from 'lucide-react'
 
 export default function DashboardLayout({
   children,
@@ -12,6 +12,7 @@ export default function DashboardLayout({
   const router = useRouter()
 
   const isAlertsPage = pathname === '/dashboard/alerts'
+  const isSummariesPage = pathname?.startsWith('/dashboard/summaries')
 
   return (
     <div className="flex h-screen bg-gray-50">
@@ -29,7 +30,7 @@ export default function DashboardLayout({
           <button
             onClick={() => router.push('/dashboard')}
             className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all ${
-              !isAlertsPage
+              !isAlertsPage && !isSummariesPage
                 ? 'bg-red-600 text-white shadow-lg'
                 : 'text-gray-700 hover:bg-gray-100'
             }`}
@@ -49,6 +50,19 @@ export default function DashboardLayout({
           >
             <Bell className="h-5 w-5" />
             <span>Alertes Citoyennes</span>
+          </button>
+
+          {/* Résumés Tab */}
+          <button
+            onClick={() => router.push('/dashboard/summaries')}
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all ${
+              isSummariesPage
+                ? 'bg-blue-600 text-white shadow-lg'
+                : 'text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <FileText className="h-5 w-5" />
+            <span>Résumés</span>
           </button>
         </nav>
 
