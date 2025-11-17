@@ -169,6 +169,17 @@ export default function ChatModal({
 
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50">
+          {/* Info multi-pompiers */}
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-2">
+            <div className="flex items-start gap-2">
+              <span className="text-blue-600 text-sm">ℹ️</span>
+              <p className="text-xs text-blue-700">
+                <strong>Chat collaboratif :</strong> Plusieurs pompiers peuvent participer à cette conversation.
+                Chaque message affiche le nom du pompier qui l'a envoyé.
+              </p>
+            </div>
+          </div>
+
           {loading ? (
             <div className="flex items-center justify-center h-full">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-orange-500"></div>
@@ -193,11 +204,14 @@ export default function ChatModal({
                         : 'bg-orange-500 text-white'
                     }`}
                   >
-                    {/* Nom de l'expéditeur */}
-                    <div className={`text-xs font-semibold mb-1 ${
-                      isFromFirefighter ? 'text-gray-600' : 'text-orange-100'
+                    {/* Nom de l'expéditeur avec icône */}
+                    <div className={`flex items-center gap-1 text-xs font-semibold mb-1 ${
+                      isFromFirefighter ? 'text-gray-700' : 'text-orange-100'
                     }`}>
-                      {msg.sender_name}
+                      {isFromFirefighter && (
+                        <span className="text-sm">🚒</span>
+                      )}
+                      <span>{msg.sender_name}</span>
                     </div>
 
                     {/* Contenu */}

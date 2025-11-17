@@ -236,10 +236,13 @@ const EmergencyChatScreen: React.FC = () => {
     return (
       <View style={[styles.messageContainer, isFromUser ? styles.messageRight : styles.messageLeft]}>
         <View style={[styles.messageBubble, isFromUser ? styles.userBubble : styles.firefighterBubble]}>
-          {/* Nom de l'expéditeur */}
-          <Text style={[styles.senderName, isFromUser ? styles.userSenderName : styles.firefighterSenderName]}>
-            {item.sender_name}
-          </Text>
+          {/* Nom de l'expéditeur avec icône */}
+          <View style={styles.senderNameContainer}>
+            {!isFromUser && <Text style={styles.firefighterIcon}>🚒</Text>}
+            <Text style={[styles.senderName, isFromUser ? styles.userSenderName : styles.firefighterSenderName]}>
+              {item.sender_name}
+            </Text>
+          </View>
 
           {/* Contenu */}
           {item.type === 'chat_text' && item.text && (
@@ -299,6 +302,15 @@ const EmergencyChatScreen: React.FC = () => {
             keyExtractor={(item) => item.id.toString()}
             contentContainerStyle={styles.messagesList}
             onContentSizeChange={() => scrollToBottom()}
+            ListHeaderComponent={
+              <View style={styles.infoBox}>
+                <Text style={styles.infoIcon}>ℹ️</Text>
+                <Text style={styles.infoText}>
+                  <Text style={styles.infoBold}>Chat collaboratif :</Text> Plusieurs pompiers peuvent vous assister.
+                  Chaque message affiche le nom du pompier qui répond.
+                </Text>
+              </View>
+            }
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyText}>Aucun message. Commencez la conversation !</Text>
@@ -426,10 +438,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
   },
+  senderNameContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 4,
+  },
+  firefighterIcon: {
+    fontSize: 14,
+  },
   senderName: {
     fontSize: Typography.fontSize.xs,
     fontWeight: Typography.fontWeight.semibold,
-    marginBottom: 4,
   },
   userSenderName: {
     color: Colors.primaryLight,
@@ -524,6 +544,30 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: Colors.text.disabled,
+  },
+  infoBox: {
+    backgroundColor: '#E3F2FD',
+    borderWidth: 1,
+    borderColor: '#90CAF9',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  infoIcon: {
+    fontSize: 14,
+    marginRight: 8,
+    color: '#1976D2',
+  },
+  infoText: {
+    flex: 1,
+    fontSize: Typography.fontSize.xs,
+    color: '#1565C0',
+    lineHeight: Typography.fontSize.xs * 1.4,
+  },
+  infoBold: {
+    fontWeight: Typography.fontWeight.bold,
   },
 });
 
