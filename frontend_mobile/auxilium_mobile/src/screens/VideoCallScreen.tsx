@@ -34,10 +34,12 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
   const [callDuration, setCallDuration] = useState(0);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user'); // 'user' = avant, 'environment' = arrière
   const [isInitializing, setIsInitializing] = useState(true);
+  const [networkQuality, setNetworkQuality] = useState<'good' | 'medium' | 'poor' | null>(null);
   const userEndedCall = useRef(false); // Flag pour savoir si c'est l'utilisateur qui a coupé
 
   const callStartTimeRef = useRef<number | null>(null);
   const durationIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const networkQualityIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const pendingWebRTCSignals = useRef<WebSocketMessage[]>([]);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null); // Ref synchrone pour éviter race conditions
   const hasProcessedOffer = useRef(false); // Flag pour éviter de traiter plusieurs OFFERS
@@ -84,6 +86,59 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
       if (durationIntervalRef.current) {
         clearInterval(durationIntervalRef.current);
         durationIntervalRef.current = null;
+      }
+    };
+  }, [callStatus]);
+
+  // Monitoring de la qualité réseau
+  useEffect(() => {
+    if (callStatus === 'connected' && peerConnectionRef.current) {
+      // Checker la qualité toutes les 3 secondes
+      networkQualityIntervalRef.current = setInterval(async () => {
+        try {
+          const pc = peerConnectionRef.current;
+          if (!pc) return;
+
+          const stats = await pc.getStats();
+          let packetsLost = 0;
+          let packetsReceived = 0;
+          let jitter = 0;
+
+          stats.forEach((report: any) => {
+            if (report.type === 'inbound-rtp' && report.mediaType === 'video') {
+              packetsLost = report.packetsLost || 0;
+              packetsReceived = report.packetsReceived || 0;
+              jitter = report.jitter || 0;
+            }
+          });
+
+          // Calculer le taux de perte de paquets
+          const totalPackets = packetsLost + packetsReceived;
+          const lossRate = totalPackets > 0 ? (packetsLost / totalPackets) * 100 : 0;
+
+          // Déterminer la qualité
+          let quality: 'good' | 'medium' | 'poor' = 'good';
+          if (lossRate > 5 || jitter > 50) {
+            quality = 'poor';
+          } else if (lossRate > 2 || jitter > 30) {
+            quality = 'medium';
+          }
+
+          setNetworkQuality(quality);
+
+          if (quality === 'poor') {
+            console.log(`⚠️ Qualité réseau dégradée: ${lossRate.toFixed(1)}% perte, jitter: ${jitter.toFixed(1)}ms`);
+          }
+        } catch (error) {
+          console.error('Erreur monitoring qualité réseau:', error);
+        }
+      }, 3000);
+    }
+
+    return () => {
+      if (networkQualityIntervalRef.current) {
+        clearInterval(networkQualityIntervalRef.current);
+        networkQualityIntervalRef.current = null;
       }
     };
   }, [callStatus]);
@@ -534,6 +589,11 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
       clearInterval(durationIntervalRef.current);
       durationIntervalRef.current = null;
     }
+
+    if (networkQualityIntervalRef.current) {
+      clearInterval(networkQualityIntervalRef.current);
+      networkQualityIntervalRef.current = null;
+    }
   };
 
   const toggleAudio = () => {
@@ -674,6 +734,25 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
                  'Déconnecté'}
               </Text>
             </View>
+            {/* Indicateur de qualité réseau */}
+            {callStatus === 'connected' && networkQuality && (
+              <View style={styles.networkQualityContainer}>
+                <View
+                  style={[
+                    styles.networkQualityDot,
+                    {
+                      backgroundColor:
+                        networkQuality === 'good' ? '#4CAF50' :
+                        networkQuality === 'medium' ? '#FF9800' : '#F44336',
+                    },
+                  ]}
+                />
+                <Text style={styles.networkQualityText}>
+                  {networkQuality === 'good' ? 'Excellente' :
+                   networkQuality === 'medium' ? 'Moyenne' : 'Faible'}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       </View>
@@ -831,6 +910,22 @@ const styles = StyleSheet.create({
   statusText: {
     fontSize: 14,
     color: 'rgba(255, 255, 255, 0.8)',
+  },
+  networkQualityContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  networkQualityDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  networkQualityText: {
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.7)',
+    fontWeight: '500',
   },
   videoContainer: {
     flex: 1,

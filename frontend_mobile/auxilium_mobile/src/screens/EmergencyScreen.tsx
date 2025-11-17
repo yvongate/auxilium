@@ -763,11 +763,20 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
         {/* En attente du pompier - visible pour toutes les urgences */}
         {waitingForCall && !isEmergencyActive && (
           <View style={styles.waitingCallContainer}>
+            {isReconnecting && (
+              <View style={styles.reconnectingBadge}>
+                <Text style={styles.reconnectingBadgeText}>🔄 RECONNEXION</Text>
+              </View>
+            )}
             <ActivityIndicator size="large" color="#FF3B30" />
-            <Text style={styles.waitingCallTitle}>Patienter, vous êtes en train d'être pris en charge</Text>
+            <Text style={styles.waitingCallTitle}>
+              {isReconnecting ? 'Reconnexion à votre urgence en cours' : 'Patienter, vous êtes en train d\'être pris en charge'}
+            </Text>
             <Text style={styles.waitingCallText}>
-              Les secours ont été prévenus de votre urgence.{'\n'}
-              Un pompier vous contactera par appel vidéo dans quelques instants.
+              {isReconnecting
+                ? 'Nous vous reconnectons à votre urgence en cours.\nVeuillez patienter...'
+                : 'Les secours ont été prévenus de votre urgence.\nUn pompier vous contactera par appel vidéo dans quelques instants.'
+              }
             </Text>
             <TouchableOpacity
               style={styles.cancelWaitButton}
@@ -1231,6 +1240,19 @@ const styles = StyleSheet.create({
     color: '#E0E0E0',
     textAlign: 'center',
     lineHeight: 22,
+  },
+  reconnectingBadge: {
+    backgroundColor: '#FF9800',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 20,
+    marginBottom: 12,
+  },
+  reconnectingBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1,
   },
   cancelWaitButton: {
     backgroundColor: '#9E9E9E',
