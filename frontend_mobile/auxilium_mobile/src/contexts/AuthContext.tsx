@@ -6,6 +6,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Alert } from 'react-native';
 import { storageService, StoredUser } from '../services/storageService';
+import { networkService } from '../services/networkService';
 
 interface AuthContextType {
   user: StoredUser | null;
@@ -39,8 +40,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       if (savedUser) {
         // 🚫 SÉCURITÉ: Vérifier si l'utilisateur a été banni entre temps
         try {
-          const response = await fetch(
-            `https://auxilium-backend.onrender.com/users/${savedUser.id}`
+          const response = await networkService.fetchWithTimeout(
+            `https://auxilium-backend.onrender.com/users/${savedUser.id}`,
+            undefined,
+            10000 // 10 secondes de timeout pour le check ban
           );
 
           if (response.status === 403) {

@@ -145,8 +145,10 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
 
             // Vérifier le statut de la session auprès du backend
             try {
-              const response = await fetch(
-                `https://auxilium-backend.onrender.com/emergency-sessions/${pendingSession.sessionId}/details`
+              const response = await networkService.fetchWithTimeout(
+                `https://auxilium-backend.onrender.com/emergency-sessions/${pendingSession.sessionId}/details`,
+                undefined,
+                15000 // 15 secondes de timeout
               );
 
               if (response.ok) {
@@ -192,7 +194,7 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
             }
           } else {
             // Pas de session en attente, réinitialiser complètement
-            setIsEmergencyActive(false);
+            setFlowStep('idle');
             setPhotoUri(null);
             setAudioUri(null);
             setAiResult(null);
@@ -382,7 +384,28 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
         }
       }
 
-      Alert.alert('Erreur', errorMessage);
+      Alert.alert(
+        'Erreur d\'envoi',
+        errorMessage + '\n\nVos données (photo et audio) sont conservées. Voulez-vous réessayer ?',
+        [
+          {
+            text: 'Annuler',
+            style: 'cancel',
+            onPress: async () => {
+              // Réinitialiser tout
+              await resetEmergency();
+            }
+          },
+          {
+            text: 'Réessayer',
+            onPress: () => {
+              // Garder photo/audio et réessayer
+              // On reste sur flowStep='submitting' et on relance
+              setTimeout(() => analyzeWithAI(), 500);
+            }
+          }
+        ]
+      );
     } finally {
       setIsAnalyzing(false);
     }
@@ -390,6 +413,12 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
 
   const handleEmergencyPress = async () => {
     if (flowStep === 'idle') {
+      // Vérifier la connexion Internet AVANT de commencer
+      const hasConnection = await networkService.checkConnectionWithAlert();
+      if (!hasConnection) {
+        return; // Stopper si pas de connexion
+      }
+
       // Étape 1: Prendre la photo directement
       Alert.alert(
         'Confirmer l\'urgence',

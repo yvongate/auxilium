@@ -2,6 +2,39 @@ import NetInfo from '@react-native-community/netinfo';
 import { Alert } from 'react-native';
 
 class NetworkService {
+  private defaultTimeout = 30000; // 30 secondes par défaut
+
+  /**
+   * Fetch avec timeout automatique
+   * @param url URL à fetcher
+   * @param options Options fetch
+   * @param timeoutMs Timeout en millisecondes (défaut 30s)
+   * @returns Promise<Response>
+   */
+  async fetchWithTimeout(
+    url: string,
+    options?: RequestInit,
+    timeoutMs: number = this.defaultTimeout
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      return response;
+    } catch (error: any) {
+      clearTimeout(timeoutId);
+      if (error.name === 'AbortError') {
+        throw new Error('La requête a pris trop de temps. Veuillez réessayer.');
+      }
+      throw error;
+    }
+  }
+
   /**
    * Vérifie si l'appareil est connecté à Internet
    */

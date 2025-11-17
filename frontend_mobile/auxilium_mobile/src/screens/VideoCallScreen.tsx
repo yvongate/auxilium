@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RTCView, RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, mediaDevices } from 'react-native-webrtc';
 import { websocketService, WebSocketMessage } from '../services/websocketService';
+import { networkService } from '../services/networkService';
 import { Ionicons } from '@expo/vector-icons';
 
 const { width, height } = Dimensions.get('window');
@@ -92,6 +93,79 @@ const VideoCallScreen: React.FC<VideoCallScreenProps> = ({ route, navigation }) 
       setIsInitializing(true);
       console.log('🎥 Initialisation de l\'appel vidéo...');
       console.log('📝 SessionId:', sessionId, 'UserId:', userId);
+
+      // 0. Vérifier que la session existe et est active
+      console.log('🔍 Vérification du statut de la session...');
+      try {
+        const response = await networkService.fetchWithTimeout(
+          `https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}/details`,
+          undefined,
+          15000 // 15 secondes de timeout
+        );
+
+        if (!response.ok) {
+          throw new Error(`Session non trouvée (${response.status})`);
+        }
+
+        const data = await response.json();
+        const sessionStatus = data.session.status;
+
+        console.log('📊 Statut session:', sessionStatus);
+
+        if (sessionStatus === 'cloture') {
+          console.log('⚠️ Session déjà clôturée');
+          Alert.alert(
+            'Appel terminé',
+            'Cette urgence a déjà été clôturée par les secours.',
+            [{
+              text: 'OK',
+              onPress: () => {
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'Main' as never }],
+                });
+              }
+            }]
+          );
+          return;
+        }
+
+        if (sessionStatus !== 'en_appel' && sessionStatus !== 'en_suivi') {
+          console.log('⚠️ Session dans un état invalide:', sessionStatus);
+          Alert.alert(
+            'Appel non disponible',
+            'Cette urgence n\'est plus disponible.',
+            [{
+              text: 'OK',
+              onPress: () => {
+                navigation.reset({
+                  index: 0,
+                  routes: [{ name: 'Main' as never }],
+                });
+              }
+            }]
+          );
+          return;
+        }
+
+        console.log('✅ Session valide, poursuite de l\'initialisation');
+      } catch (error) {
+        console.error('❌ Erreur vérification session:', error);
+        Alert.alert(
+          'Erreur',
+          'Impossible de vérifier l\'état de l\'urgence. Veuillez réessayer.',
+          [{
+            text: 'OK',
+            onPress: () => {
+              navigation.reset({
+                index: 0,
+                routes: [{ name: 'Main' as never }],
+              });
+            }
+          }]
+        );
+        return;
+      }
 
       // 1. Connecter au WebSocket
       console.log('🔌 Connexion au WebSocket...');
