@@ -1963,34 +1963,49 @@ async def generate_emergency_summary(
         # 7. Supprimer les médias de Supabase Storage
         media_deleted = False
         storage_saved_mb = 0.0
+        deleted_count = 0
+        failed_count = 0
 
         media_urls = []
         if session.photo_url:
-            media_urls.append(session.photo_url)
+            media_urls.append(('photo', session.photo_url))
         if session.audio_url:
-            media_urls.append(session.audio_url)
+            media_urls.append(('audio', session.audio_url))
 
         if media_urls:
             print(f"🗑️ Suppression de {len(media_urls)} médias...")
 
-            for url in media_urls:
+            for media_type, url in media_urls:
                 try:
                     deleted = await supabase_service.delete_file(url)
                     if deleted:
                         # Estimation: photo ~1-2 MB, audio ~1-2 MB
                         storage_saved_mb += 1.5
-                        media_deleted = True
+                        deleted_count += 1
+                        print(f"✅ {media_type.capitalize()} supprimé: {url[:50]}...")
+                    else:
+                        failed_count += 1
+                        print(f"⚠️ Échec suppression {media_type}: {url[:50]}...")
                 except Exception as e:
-                    print(f"⚠️ Erreur suppression {url}: {e}")
+                    failed_count += 1
+                    print(f"❌ Erreur suppression {media_type} ({url[:50]}...): {e}")
 
-            # Marquer les médias comme supprimés
+            # Marquer les médias comme supprimés dans la BD (même si suppression Supabase a échoué)
+            # Cela empêche l'accès depuis l'app, même si les fichiers restent sur Supabase
             session.photo_url = None
             session.audio_url = None
-            summary_record.media_deleted_at = datetime.utcnow()
+
+            # Marquer la date de suppression seulement si au moins un média a été supprimé
+            if deleted_count > 0:
+                summary_record.media_deleted_at = datetime.utcnow()
+                media_deleted = True
 
             db.commit()
 
-            print(f"✅ {len(media_urls)} médias supprimés (~{storage_saved_mb:.1f} MB libérés)")
+            if failed_count > 0:
+                print(f"⚠️ {deleted_count}/{len(media_urls)} médias supprimés, {failed_count} échecs (~{storage_saved_mb:.1f} MB libérés)")
+            else:
+                print(f"✅ {deleted_count}/{len(media_urls)} médias supprimés (~{storage_saved_mb:.1f} MB libérés)")
         else:
             print("ℹ️ Aucun média à supprimer")
 
@@ -2139,29 +2154,181 @@ async def get_emergency_summary(
         raise HTTPException(status_code=500, detail=f"Erreur récupération résumé: {str(e)}")
 
 
+@app.get("/emergency-summaries/{summary_id}/download")
+async def download_emergency_summary_pdf(
+    summary_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Télécharge un résumé d'urgence au format PDF.
+
+    UTILITÉ:
+    - Permet aux pompiers de télécharger et archiver les résumés avant suppression (7 jours)
+    - Format PDF professionnel avec Markdown converti en HTML
+    - Fichier téléchargeable directement
+
+    Args:
+        summary_id: ID du résumé
+
+    Returns:
+        Response: Fichier PDF à télécharger
+    """
+    try:
+        import markdown2
+        from fastapi.responses import Response
+
+        # Récupérer le résumé
+        summary = db.query(EmergencySessionSummary).filter(
+            EmergencySessionSummary.id == summary_id
+        ).first()
+
+        if not summary:
+            raise HTTPException(status_code=404, detail="Résumé non trouvé")
+
+        # Convertir le Markdown en HTML
+        html_content = markdown2.markdown(
+            summary.ai_summary,
+            extras=["tables", "fenced-code-blocks", "header-ids"]
+        )
+
+        # Template HTML avec style
+        html_template = f"""
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Résumé d'Intervention #{summary.session_id}</title>
+    <style>
+        @page {{
+            size: A4;
+            margin: 2cm;
+        }}
+        body {{
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 800px;
+            margin: 0 auto;
+        }}
+        h1 {{
+            color: #dc2626;
+            border-bottom: 2px solid #dc2626;
+            padding-bottom: 10px;
+        }}
+        h2 {{
+            color: #2563eb;
+            margin-top: 30px;
+        }}
+        h3 {{
+            color: #059669;
+        }}
+        table {{
+            border-collapse: collapse;
+            width: 100%;
+            margin: 20px 0;
+        }}
+        th, td {{
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }}
+        th {{
+            background-color: #f3f4f6;
+        }}
+        code {{
+            background-color: #f3f4f6;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: monospace;
+        }}
+        pre {{
+            background-color: #1f2937;
+            color: #f3f4f6;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }}
+        .metadata {{
+            background-color: #f9fafb;
+            padding: 15px;
+            border-left: 4px solid #3b82f6;
+            margin: 20px 0;
+        }}
+        .footer {{
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid #e5e7eb;
+            text-align: center;
+            font-size: 12px;
+            color: #6b7280;
+        }}
+    </style>
+</head>
+<body>
+    <div class="metadata">
+        <p><strong>Type d'urgence:</strong> {summary.emergency_type}</p>
+        <p><strong>Gravité:</strong> {summary.severity_level}</p>
+        <p><strong>Localisation:</strong> {summary.address or 'Non spécifiée'}</p>
+        <p><strong>Date génération:</strong> {summary.summary_generated_at.strftime('%d/%m/%Y %H:%M') if summary.summary_generated_at else 'N/A'}</p>
+    </div>
+
+    {html_content}
+
+    <div class="footer">
+        <p>Résumé d'Intervention d'Urgence - Session #{summary.session_id}</p>
+        <p>Généré par Auxilium - Système de Gestion d'Urgences</p>
+        <p>Document confidentiel - Réservé aux services de secours</p>
+    </div>
+</body>
+</html>
+"""
+
+        # Pour une approche simple : retourner le HTML et laisser le navigateur gérer l'impression PDF
+        # L'utilisateur pourra faire Ctrl+P ou Imprimer pour sauvegarder en PDF
+
+        # Générer un nom de fichier
+        filename = f"resume_urgence_{summary.session_id}_{summary_id}.html"
+
+        return Response(
+            content=html_template,
+            media_type="text/html",
+            headers={
+                "Content-Disposition": f"inline; filename={filename}"
+            }
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"❌ Erreur génération PDF: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Erreur génération PDF: {str(e)}")
+
+
 @app.post("/cron/cleanup-old-summaries")
 async def cleanup_old_summaries(db: Session = Depends(get_db)):
     """
-    Supprime automatiquement les résumés de plus de 12 mois.
+    Supprime automatiquement les résumés de plus de 7 jours.
 
     CRON JOB:
     - À exécuter quotidiennement (ex: 3h du matin)
-    - Supprime les résumés > 12 mois pour libérer du stockage
-    - Conformité RGPD: rétention limitée des données
+    - Supprime les résumés > 7 jours pour libérer du stockage
+    - Protection données: rétention minimale (1 semaine)
 
     POLITIQUE DE RÉTENTION:
-    - Résumés: 12 mois (suffisant pour analytics annuels + ML)
-    - Médias: 0 mois (supprimés dès génération du résumé)
+    - Résumés: 7 jours (1 semaine - téléchargement possible avant suppression)
+    - Médias: 0 jours (supprimés dès génération du résumé)
 
     Returns:
         dict: Nombre de résumés supprimés
     """
     try:
-        # Date limite: 12 mois en arrière
-        retention_months = 12
-        cutoff_date = datetime.utcnow() - timedelta(days=retention_months * 30)
+        # Date limite: 7 jours en arrière
+        retention_days = 7
+        cutoff_date = datetime.utcnow() - timedelta(days=retention_days)
 
-        print(f"\n🗑️ Nettoyage des résumés > {retention_months} mois (avant {cutoff_date})...")
+        print(f"\n🗑️ Nettoyage des résumés > {retention_days} jours (avant {cutoff_date})...")
 
         # Trouver les résumés à supprimer
         old_summaries = db.query(EmergencySessionSummary).filter(
@@ -2189,7 +2356,7 @@ async def cleanup_old_summaries(db: Session = Depends(get_db)):
         return {
             "success": True,
             "deleted_count": count,
-            "retention_months": retention_months,
+            "retention_days": retention_days,
             "cutoff_date": cutoff_date.isoformat()
         }
 
