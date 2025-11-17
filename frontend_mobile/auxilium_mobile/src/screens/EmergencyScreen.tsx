@@ -656,15 +656,26 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
 
         {/* IDLE: Gros bouton pour démarrer */}
         {flowStep === 'idle' && (
-          <Animated.View style={[styles.buttonContainer, { transform: [{ scale: pulseAnim }] }]}>
-            <TouchableOpacity
-              style={styles.emergencyButton}
-              onPress={handleEmergencyPress}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.buttonText}>📸 PRENDRE UNE PHOTO</Text>
-            </TouchableOpacity>
-          </Animated.View>
+          <View style={styles.sosContainer}>
+            {/* Gradient radial - cercles concentriques */}
+            <View style={styles.pulseRing1} />
+            <View style={styles.pulseRing2} />
+            <View style={styles.pulseRing3} />
+
+            <Animated.View style={[styles.buttonContainer, { transform: [{ scale: pulseAnim }] }]}>
+              <TouchableOpacity
+                style={styles.emergencyButton}
+                onPress={handleEmergencyPress}
+                activeOpacity={0.85}
+              >
+                <View style={styles.buttonInner}>
+                  <Text style={styles.buttonIcon}>📸</Text>
+                  <Text style={styles.buttonText}>PRENDRE UNE PHOTO</Text>
+                  <Text style={styles.buttonSubtext}>Situation d'urgence</Text>
+                </View>
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
         )}
 
         {/* PHOTO PREVIEW: Validation de la photo */}
@@ -831,43 +842,108 @@ const styles = StyleSheet.create({
     fontWeight: '400',
   },
 
-  // Container du bouton d'urgence - cercle extérieur minimaliste
-  buttonContainer: {
-    width: width * 0.75,
-    height: width * 0.75,
-    borderRadius: width * 0.375,
+  // SOS Container principal avec gradient radial
+  sosContainer: {
+    width: width,
+    height: width * 0.9,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#FFE5E7',
+    position: 'relative',
+    marginVertical: 32,
   },
 
-  // Bouton d'urgence principal - design premium
+  // Cercles concentriques pour effet gradient radial
+  pulseRing1: {
+    position: 'absolute',
+    width: width * 0.95,
+    height: width * 0.95,
+    borderRadius: width * 0.475,
+    backgroundColor: '#FFE5E7',
+    opacity: 0.3,
+  },
+  pulseRing2: {
+    position: 'absolute',
+    width: width * 0.85,
+    height: width * 0.85,
+    borderRadius: width * 0.425,
+    backgroundColor: '#FFB3BA',
+    opacity: 0.4,
+  },
+  pulseRing3: {
+    position: 'absolute',
+    width: width * 0.77,
+    height: width * 0.77,
+    borderRadius: width * 0.385,
+    backgroundColor: '#FF8A92',
+    opacity: 0.5,
+  },
+
+  // Container du bouton d'urgence - cercle extérieur
+  buttonContainer: {
+    width: width * 0.7,
+    height: width * 0.7,
+    borderRadius: width * 0.35,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+
+  // Bouton d'urgence principal - design premium avec glow
   emergencyButton: {
-    width: width * 0.65,
-    height: width * 0.65,
-    borderRadius: width * 0.325,
+    width: width * 0.64,
+    height: width * 0.64,
+    borderRadius: width * 0.32,
     backgroundColor: '#E63946',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#E63946',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 12,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.6,
+    shadowRadius: 24,
+    elevation: 16,
+    borderWidth: 4,
+    borderColor: '#FFFFFF',
   },
 
   emergencyButtonActive: {
     backgroundColor: '#C1121F',
   },
 
-  // Texte du bouton
+  // Inner container du bouton
+  buttonInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Icône du bouton
+  buttonIcon: {
+    fontSize: 48,
+    marginBottom: 8,
+  },
+
+  // Texte principal du bouton
   buttonText: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     textAlign: 'center',
-    letterSpacing: 0.5,
-    paddingHorizontal: 30,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+
+  // Sous-texte du bouton
+  buttonSubtext: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+    marginTop: 4,
+    opacity: 0.9,
   },
 
   // Contrôles d'urgence - design épuré
