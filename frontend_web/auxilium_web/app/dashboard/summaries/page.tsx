@@ -150,29 +150,18 @@ export default function SummariesPage() {
       {/* Header */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">
-          📄 Résumés d'Interventions
+          Résumés d'Interventions
         </h1>
         <p className="text-gray-600">
-          Historique complet des urgences clôturées (médias supprimés, résumés conservés 12 mois)
+          Historique complet des urgences clôturées (médias supprimés, résumés conservés 7 jours)
         </p>
       </div>
 
       {/* Statistiques */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      <div className="mb-6">
         <div className="bg-white rounded-lg shadow p-6">
           <div className="text-sm text-gray-500 mb-1">Total Interventions</div>
           <div className="text-3xl font-bold text-blue-600">{total}</div>
-        </div>
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-sm text-gray-500 mb-1">Cette page</div>
-          <div className="text-3xl font-bold text-gray-900">{summaries.length}</div>
-        </div>
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-sm text-gray-500 mb-1">Stockage économisé</div>
-          <div className="text-3xl font-bold text-green-600">
-            {(total * 3).toFixed(0)} MB
-          </div>
-          <div className="text-xs text-gray-500">~3 MB par urgence</div>
         </div>
       </div>
 

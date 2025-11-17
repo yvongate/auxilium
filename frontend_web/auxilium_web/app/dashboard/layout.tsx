@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Shield, Bell, FileText } from 'lucide-react'
 
@@ -10,6 +11,18 @@ export default function DashboardLayout({
 }) {
   const pathname = usePathname()
   const router = useRouter()
+
+  // Vérification d'authentification
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem('firefighter_token')
+
+      // Si pas de token, rediriger vers login
+      if (!token) {
+        router.push('/login')
+      }
+    }
+  }, [pathname, router])
 
   const isAlertsPage = pathname === '/dashboard/alerts'
   const isSummariesPage = pathname?.startsWith('/dashboard/summaries')
@@ -79,11 +92,17 @@ export default function DashboardLayout({
           <button
             onClick={() => {
               if (typeof window !== 'undefined') {
+                // Supprimer toutes les données d'authentification
                 localStorage.removeItem('firefighter_token')
                 localStorage.removeItem('firefighter_id')
                 localStorage.removeItem('firefighter_name')
                 localStorage.removeItem('firefighter_rank')
-                router.push('/login')
+
+                // Rediriger vers login (replace = empêche retour arrière)
+                router.replace('/login')
+
+                // Recharger la page pour nettoyer l'état
+                window.location.href = '/login'
               }
             }}
             className="w-full mt-3 px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors text-sm font-medium"
