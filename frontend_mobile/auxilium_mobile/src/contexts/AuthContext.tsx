@@ -36,8 +36,36 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const savedUser = await storageService.getUser();
 
       if (savedUser) {
-        setUser(savedUser);
-        console.log('✅ Utilisateur chargé:', savedUser.id);
+        // 🚫 SÉCURITÉ: Vérifier si l'utilisateur a été banni entre temps
+        try {
+          const response = await fetch(
+            `https://auxilium-backend.onrender.com/users/${savedUser.id}`
+          );
+
+          if (response.status === 403) {
+            // Utilisateur banni
+            console.log('🚫 Utilisateur banni détecté lors du chargement');
+            await storageService.logout();
+            setUser(null);
+            console.log('✅ Session locale effacée (utilisateur banni)');
+            return;
+          }
+
+          if (!response.ok) {
+            throw new Error(`Erreur HTTP: ${response.status}`);
+          }
+
+          // Utilisateur valide
+          const userData = await response.json();
+          setUser(userData);
+          console.log('✅ Utilisateur chargé et vérifié:', savedUser.id);
+        } catch (error) {
+          console.error('⚠️ Erreur vérification utilisateur:', error);
+          // En cas d'erreur réseau, charger quand même l'utilisateur sauvegardé
+          // L'utilisateur sera revérifié lors du prochain signalement
+          setUser(savedUser);
+          console.log('✅ Utilisateur chargé (mode offline):', savedUser.id);
+        }
       } else {
         console.log('ℹ️  Aucun utilisateur sauvegardé');
       }

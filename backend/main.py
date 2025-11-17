@@ -577,11 +577,31 @@ async def create_user(user_data: UserCreate, db: Session = Depends(get_db)):
 
 @app.get("/users/{user_id}", response_model=UserResponse)
 async def get_user(user_id: int, db: Session = Depends(get_db)):
-    """Récupérer les informations d'un utilisateur"""
+    """
+    Récupérer les informations d'un utilisateur
+    IMPORTANT: Vérifie aussi si l'utilisateur est banni
+    """
     try:
         user = db.query(User).filter(User.id == user_id).first()
         if not user:
             raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
+
+        # 🚫 SÉCURITÉ: Vérifier si l'utilisateur est banni
+        ban_filters = []
+        if user.device_id:
+            ban_filters.append(BannedDevice.device_id == user.device_id)
+        if user.apple_user_id:
+            ban_filters.append(BannedDevice.apple_user_id == user.apple_user_id)
+
+        if ban_filters:
+            banned_device = db.query(BannedDevice).filter(or_(*ban_filters)).first()
+            if banned_device:
+                print(f"🚫 Utilisateur banni tente d'accéder à son compte: {user_id}")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Votre compte a été banni définitivement. Contactez le support si vous pensez qu'il s'agit d'une erreur."
+                )
+
         return user
     except HTTPException:
         raise
@@ -691,6 +711,31 @@ async def create_emergency_session(
     Créer une session d'urgence et l'analyser avec l'IA Colab
     """
     try:
+        # 🚫 SÉCURITÉ: Vérifier si l'utilisateur est banni
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
+
+        # Vérifier le bannissement par device_id ou apple_user_id
+        ban_filters = []
+        if user.device_id:
+            ban_filters.append(BannedDevice.device_id == user.device_id)
+        if user.apple_user_id:
+            ban_filters.append(BannedDevice.apple_user_id == user.apple_user_id)
+
+        if ban_filters:
+            banned_device = db.query(BannedDevice).filter(or_(*ban_filters)).first()
+            if banned_device:
+                print(f"🚫 TENTATIVE DE SIGNALEMENT PAR UTILISATEUR BANNI")
+                print(f"   User ID: {user_id}")
+                print(f"   Device ID: {user.device_id}")
+                print(f"   Apple User ID: {user.apple_user_id}")
+                print(f"   Raison du ban: {banned_device.reason}")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Votre compte a été banni définitivement. Vous ne pouvez plus utiliser ce service."
+                )
+
         # 1. Upload vers Supabase Storage
         # Lire le contenu des fichiers
         photo_content = await photo.read()
