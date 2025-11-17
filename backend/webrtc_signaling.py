@@ -62,8 +62,23 @@ class WebRTCSignalingServer:
         if session_id not in self.active_connections:
             self.active_connections[session_id] = {}
 
+        # ⚠️ Vérifier si un autre pompier est déjà en appel
+        if "firefighter" in self.active_connections[session_id]:
+            logger.warning(f"⚠️ BLOQUÉ: Un pompier est déjà en appel pour session {session_id}")
+            # Envoyer une erreur au pompier qui essaie de rejoindre
+            try:
+                await websocket.send_json({
+                    "type": "call_already_active",
+                    "session_id": session_id,
+                    "message": "Un autre pompier est déjà en appel avec cette urgence",
+                    "timestamp": datetime.utcnow().isoformat()
+                })
+            except:
+                pass
+            return False
+
         self.active_connections[session_id]["firefighter"] = websocket
-        logger.info(f"Pompier {firefighter_id} a rejoint la session {session_id}")
+        logger.info(f"✅ Pompier {firefighter_id} a rejoint la session {session_id}")
 
         # DEBUG: Afficher l'état des connexions
         logger.info(f"🔍 DEBUG - Active connections pour session {session_id}: {list(self.active_connections.get(session_id, {}).keys())}")
@@ -86,6 +101,8 @@ class WebRTCSignalingServer:
                 logger.error(f"Erreur notification utilisateur: {e}")
         else:
             logger.warning(f"❌ Utilisateur NON trouvé pour session {session_id}")
+
+        return True
 
     async def disconnect(self, websocket: WebSocket, role: str = None, session_id: int = None):
         """Déconnecter un client"""

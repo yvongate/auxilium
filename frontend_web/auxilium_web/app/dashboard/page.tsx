@@ -19,6 +19,7 @@ export default function DashboardPage() {
   const [selectedChatSession, setSelectedChatSession] = useState<EmergencySession | null>(null)
   const [activeCallSessionId, setActiveCallSessionId] = useState<number | null>(null)
   const [ws, setWs] = useState<WebSocket | null>(null)
+  const [statusFilter, setStatusFilter] = useState<string | null>(null)
 
   // Charger les infos pompier depuis le localStorage
   useEffect(() => {
@@ -98,6 +99,10 @@ export default function DashboardPage() {
               console.log(`ℹ️ L'urgence ${session_id} a été prise en charge par le pompier ${firefighter_id}`)
             }
           }
+        } else if (message.type === 'call_already_active') {
+          // Un autre pompier est déjà en appel
+          alert(`⚠️ Impossible de rejoindre l'appel\n\nUn autre pompier est déjà en communication avec cette urgence.`)
+          loadEmergencies() // Recharger pour voir le statut à jour
         }
       } catch (error) {
         console.error('Erreur traitement message WebSocket:', error)
@@ -226,10 +231,17 @@ export default function DashboardPage() {
         <div className="max-w-7xl mx-auto">
           {/* Statistiques rapides */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-            <div className="bg-gradient-to-br from-red-50 to-red-100 rounded-xl shadow-lg p-6 border border-red-200 hover:shadow-xl transition-all duration-300">
+            <div
+              className={`bg-gradient-to-br from-red-50 to-red-100 rounded-xl shadow-lg p-6 border ${
+                statusFilter === 'a_affecter' ? 'border-red-500 border-2 ring-2 ring-red-300' : 'border-red-200'
+              } hover:shadow-xl transition-all duration-300 cursor-pointer`}
+              onClick={() => setStatusFilter(statusFilter === 'a_affecter' ? null : 'a_affecter')}
+            >
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-red-700 uppercase tracking-wide">En appel</p>
+                  <p className="text-sm font-semibold text-red-700 uppercase tracking-wide">
+                    En appel {statusFilter === 'a_affecter' && '✓'}
+                  </p>
                   <p className="text-xs text-red-600 mt-1">Urgences en attente de prise en charge</p>
                   <p className="text-3xl font-bold text-red-900 mt-2">
                     {emergencies.filter(e => e.status === 'a_affecter').length}
@@ -241,10 +253,17 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl shadow-lg p-6 border border-purple-200 hover:shadow-xl transition-all duration-300">
+            <div
+              className={`bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl shadow-lg p-6 border ${
+                statusFilter === 'en_suivi' ? 'border-purple-500 border-2 ring-2 ring-purple-300' : 'border-purple-200'
+              } hover:shadow-xl transition-all duration-300 cursor-pointer`}
+              onClick={() => setStatusFilter(statusFilter === 'en_suivi' ? null : 'en_suivi')}
+            >
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-purple-700 uppercase tracking-wide">En suivi</p>
+                  <p className="text-sm font-semibold text-purple-700 uppercase tracking-wide">
+                    En suivi {statusFilter === 'en_suivi' && '✓'}
+                  </p>
                   <p className="text-xs text-purple-600 mt-1">Urgences prises en charge</p>
                   <p className="text-3xl font-bold text-purple-900 mt-2">
                     {emergencies.filter(e => e.status === 'en_cours_appel' || e.status === 'en_suivi').length}
@@ -286,7 +305,14 @@ export default function DashboardPage() {
 
           {!loading && !error && emergencies.length > 0 && (
             <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-              {emergencies.map((emergency) => {
+              {emergencies
+                .filter(e => {
+                  if (!statusFilter) return true
+                  if (statusFilter === 'a_affecter') return e.status === 'a_affecter'
+                  if (statusFilter === 'en_suivi') return e.status === 'en_cours_appel' || e.status === 'en_suivi'
+                  return true
+                })
+                .map((emergency) => {
                 const getStatusColor = (status: string) => {
                   switch (status) {
                     case 'a_affecter': return 'bg-yellow-100 text-yellow-800 border-yellow-300'
