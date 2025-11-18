@@ -591,7 +591,7 @@ export default function VideoCallModal({
 
           {/* Raccrocher l'appel (sans clôturer) */}
           <button
-            onClick={handleClose}
+            onClick={endCall}
             className="p-4 rounded-full bg-red-600 hover:bg-red-700 text-white transition-all shadow-lg"
             title="Raccrocher l'appel vidéo (l'urgence reste active pour le chat)"
           >
