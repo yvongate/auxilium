@@ -35,6 +35,10 @@ export default function VideoCallModal({
     phone_number?: string
   } | null>(null)
 
+  // Détails complets de la session
+  const [sessionDetails, setSessionDetails] = useState<any>(null)
+  const [showDetails, setShowDetails] = useState(true)
+
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const callStartTimeRef = useRef<number | null>(null)
@@ -82,15 +86,16 @@ export default function VideoCallModal({
     }
   }, [remoteStream])
 
-  // Récupérer les informations de l'utilisateur
+  // Récupérer les informations de l'utilisateur et détails de la session
   useEffect(() => {
     if (!isOpen) return
 
-    const fetchUserInfo = async () => {
+    const fetchSessionDetails = async () => {
       try {
         const sessionResponse = await fetch(`https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}`)
         if (sessionResponse.ok) {
           const sessionData = await sessionResponse.json()
+          setSessionDetails(sessionData) // Stocker tous les détails
           const userId = sessionData.user_id
 
           if (userId) {
@@ -106,11 +111,11 @@ export default function VideoCallModal({
           }
         }
       } catch (error) {
-        console.error('Erreur lors de la récupération des informations utilisateur:', error)
+        console.error('Erreur lors de la récupération des informations:', error)
       }
     }
 
-    fetchUserInfo()
+    fetchSessionDetails()
   }, [isOpen, sessionId])
 
   const initializeCall = async () => {
@@ -463,53 +468,63 @@ export default function VideoCallModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 z-50 bg-black">
-      {/* Header */}
-      <div className="absolute top-0 left-0 right-0 bg-gradient-to-b from-black/80 to-transparent p-6 z-10">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-white text-2xl font-bold">Appel d'urgence #{sessionId}</h2>
-            <div className="flex items-center gap-2 mt-1">
-              <div className={`h-2 w-2 rounded-full ${
-                callStatus === 'connected' ? 'bg-green-500' :
-                callStatus === 'connecting' ? 'bg-yellow-500 animate-pulse' :
-                'bg-red-500'
-              }`} />
-              <p className="text-white/80 text-sm">
-                {callStatus === 'connected' ? `En ligne - ${formatDuration(callDuration)}` :
-                 callStatus === 'connecting' ? 'Connexion en cours...' :
-                 'Déconnecté'}
-              </p>
-            </div>
-            {/* Informations utilisateur */}
-            {userInfo && (userInfo.full_name || userInfo.age || userInfo.phone_number) && (
-              <div className="mt-3 bg-white/10 backdrop-blur-sm rounded-lg px-4 py-2 border border-white/20">
-                <p className="text-white/60 text-xs font-semibold mb-1">Informations de la victime</p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  {userInfo.full_name && (
-                    <div className="flex items-center gap-1">
-                      <span className="text-white text-sm">👤</span>
-                      <span className="text-white font-medium text-sm">{userInfo.full_name}</span>
-                    </div>
-                  )}
-                  {userInfo.age && (
-                    <div className="flex items-center gap-1">
-                      <span className="text-white text-sm">🎂</span>
-                      <span className="text-white font-medium text-sm">{userInfo.age} ans</span>
-                    </div>
-                  )}
-                  {userInfo.phone_number && (
-                    <div className="flex items-center gap-1">
-                      <span className="text-white text-sm">📞</span>
-                      <span className="text-white font-medium text-sm">{userInfo.phone_number}</span>
-                    </div>
-                  )}
-                </div>
+    <div className="fixed inset-0 z-50 bg-black flex">
+      {/* Vidéo principale */}
+      <div className={`flex-1 relative transition-all duration-300 ${showDetails ? 'mr-96' : ''}`}>
+        {/* Header */}
+        <div className="absolute top-0 left-0 right-0 bg-gradient-to-b from-black/80 to-transparent p-6 z-10">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-white text-2xl font-bold">Appel d'urgence #{sessionId}</h2>
+              <div className="flex items-center gap-2 mt-1">
+                <div className={`h-2 w-2 rounded-full ${
+                  callStatus === 'connected' ? 'bg-green-500' :
+                  callStatus === 'connecting' ? 'bg-yellow-500 animate-pulse' :
+                  'bg-red-500'
+                }`} />
+                <p className="text-white/80 text-sm">
+                  {callStatus === 'connected' ? `En ligne - ${formatDuration(callDuration)}` :
+                   callStatus === 'connecting' ? 'Connexion en cours...' :
+                   'Déconnecté'}
+                </p>
               </div>
-            )}
+              {/* Informations utilisateur compactes */}
+              {userInfo && (userInfo.full_name || userInfo.age || userInfo.phone_number) && (
+                <div className="mt-3 bg-white/10 backdrop-blur-sm rounded-lg px-4 py-2 border border-white/20">
+                  <p className="text-white/60 text-xs font-semibold mb-1">Informations de la victime</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {userInfo.full_name && (
+                      <div className="flex items-center gap-1">
+                        <span className="text-white text-sm">👤</span>
+                        <span className="text-white font-medium text-sm">{userInfo.full_name}</span>
+                      </div>
+                    )}
+                    {userInfo.age && (
+                      <div className="flex items-center gap-1">
+                        <span className="text-white text-sm">🎂</span>
+                        <span className="text-white font-medium text-sm">{userInfo.age} ans</span>
+                      </div>
+                    )}
+                    {userInfo.phone_number && (
+                      <div className="flex items-center gap-1">
+                        <span className="text-white text-sm">📞</span>
+                        <span className="text-white font-medium text-sm">{userInfo.phone_number}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bouton toggle détails */}
+            <button
+              onClick={() => setShowDetails(!showDetails)}
+              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-lg transition-all backdrop-blur-sm border border-white/20"
+            >
+              {showDetails ? '→ Masquer détails' : '← Afficher détails'}
+            </button>
           </div>
         </div>
-      </div>
 
       {/* Vidéos */}
       <div className="h-full flex items-center justify-center relative">
@@ -602,6 +617,151 @@ export default function VideoCallModal({
           </button>
         </div>
       </div>
+      </div>
+
+      {/* Panneau latéral des détails */}
+      {showDetails && (
+        <div className="w-96 bg-gray-900 border-l border-gray-700 overflow-y-auto">
+          <div className="p-6 space-y-6">
+            <h3 className="text-white text-xl font-bold">Détails de l'urgence</h3>
+
+            {sessionDetails ? (
+              <>
+                {/* Adresse */}
+                {sessionDetails.address && (
+                  <div className="bg-gray-800 rounded-lg p-4">
+                    <p className="text-gray-400 text-xs font-semibold mb-2">📍 ADRESSE</p>
+                    <p className="text-white">{sessionDetails.address}</p>
+                    {sessionDetails.location_lat && sessionDetails.location_lng && (
+                      <p className="text-gray-500 text-xs mt-1">
+                        {sessionDetails.location_lat.toFixed(6)}, {sessionDetails.location_lng.toFixed(6)}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Analyse IA */}
+                {sessionDetails.ia_result && (
+                  <div className="bg-gray-800 rounded-lg p-4">
+                    <p className="text-gray-400 text-xs font-semibold mb-2">🤖 ANALYSE IA</p>
+                    {sessionDetails.ia_result.result && (
+                      <>
+                        {sessionDetails.ia_result.result.emergency_type && (
+                          <div className="mb-2">
+                            <span className="text-gray-400 text-sm">Type: </span>
+                            <span className="text-white font-medium">{sessionDetails.ia_result.result.emergency_type}</span>
+                          </div>
+                        )}
+                        {sessionDetails.ia_result.result.severity && (
+                          <div className="mb-2">
+                            <span className="text-gray-400 text-sm">Gravité: </span>
+                            <span className={`font-medium ${
+                              sessionDetails.ia_result.result.severity === 'critique' ? 'text-red-400' :
+                              sessionDetails.ia_result.result.severity === 'elevee' ? 'text-orange-400' :
+                              sessionDetails.ia_result.result.severity === 'moyenne' ? 'text-yellow-400' :
+                              'text-green-400'
+                            }`}>{sessionDetails.ia_result.result.severity}</span>
+                          </div>
+                        )}
+                        {sessionDetails.ia_result.result.services_needed && sessionDetails.ia_result.result.services_needed.length > 0 && (
+                          <div className="mb-2">
+                            <span className="text-gray-400 text-sm">Services requis: </span>
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {sessionDetails.ia_result.result.services_needed.map((service: string, idx: number) => (
+                                <span key={idx} className="px-2 py-1 bg-blue-600 text-white text-xs rounded">
+                                  {service}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {sessionDetails.ia_result.result.description && (
+                          <div className="mt-3">
+                            <p className="text-gray-400 text-xs mb-1">Description:</p>
+                            <p className="text-white text-sm">{sessionDetails.ia_result.result.description}</p>
+                          </div>
+                        )}
+                        {sessionDetails.ia_result.result.reasoning && (
+                          <div className="mt-3">
+                            <p className="text-gray-400 text-xs mb-1">Raisonnement IA:</p>
+                            <p className="text-gray-300 text-sm">{sessionDetails.ia_result.result.reasoning}</p>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Transcription audio */}
+                {sessionDetails.transcript && (
+                  <div className="bg-gray-800 rounded-lg p-4">
+                    <p className="text-gray-400 text-xs font-semibold mb-2">🎤 TRANSCRIPTION AUDIO</p>
+                    <p className="text-white text-sm italic">&quot;{sessionDetails.transcript}&quot;</p>
+                  </div>
+                )}
+
+                {/* Statut */}
+                <div className="bg-gray-800 rounded-lg p-4">
+                  <p className="text-gray-400 text-xs font-semibold mb-2">ℹ️ STATUT</p>
+                  <div className="space-y-1 text-sm">
+                    <div>
+                      <span className="text-gray-400">ID Session: </span>
+                      <span className="text-white font-mono">#{sessionDetails.id}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400">Statut: </span>
+                      <span className={`font-medium ${
+                        sessionDetails.status === 'en_cours_appel' ? 'text-green-400' :
+                        sessionDetails.status === 'en_attente' ? 'text-yellow-400' :
+                        'text-gray-400'
+                      }`}>{sessionDetails.status}</span>
+                    </div>
+                    {sessionDetails.created_at && (
+                      <div>
+                        <span className="text-gray-400">Créé: </span>
+                        <span className="text-white">{new Date(sessionDetails.created_at).toLocaleString('fr-FR')}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Médias */}
+                {(sessionDetails.photo_url || sessionDetails.audio_url) && (
+                  <div className="bg-gray-800 rounded-lg p-4">
+                    <p className="text-gray-400 text-xs font-semibold mb-3">📎 MÉDIAS</p>
+                    <div className="space-y-2">
+                      {sessionDetails.photo_url && (
+                        <a
+                          href={sessionDetails.photo_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded transition-colors"
+                        >
+                          🖼️ Voir la photo
+                        </a>
+                      )}
+                      {sessionDetails.audio_url && (
+                        <a
+                          href={sessionDetails.audio_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm rounded transition-colors"
+                        >
+                          🎵 Écouter l'audio
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center justify-center py-12">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <style jsx>{`
         .mirror {
