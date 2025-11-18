@@ -574,6 +574,15 @@ export default function VideoCallModal({
             {isSpeakerEnabled ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6" />}
           </button>
 
+          {/* Raccrocher l'appel (sans clôturer) */}
+          <button
+            onClick={handleClose}
+            className="p-4 rounded-full bg-red-600 hover:bg-red-700 text-white transition-all shadow-lg"
+            title="Raccrocher l'appel vidéo (l'urgence reste active pour le chat)"
+          >
+            <PhoneOff className="h-6 w-6" />
+          </button>
+
           {/* Signaler faux appel */}
           <button
             onClick={blockUserForFakeCall}
@@ -583,11 +592,11 @@ export default function VideoCallModal({
             <AlertTriangle className="h-6 w-6" />
           </button>
 
-          {/* Terminer la session */}
+          {/* Terminer définitivement la session */}
           <button
             onClick={endSession}
             className="p-4 rounded-full bg-green-600 hover:bg-green-700 text-white transition-all shadow-lg"
-            title="Clôturer la session définitivement"
+            title="✅ Clôturer définitivement l'urgence (terminée)"
           >
             <CheckCircle className="h-6 w-6" />
           </button>

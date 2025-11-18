@@ -102,14 +102,19 @@ const AlertFirefighterScreen: React.FC = () => {
     const uri = await stopRecording();
     if (uri) {
       setAudioUri(uri);
+      // Passer les URIs directement pour éviter les problèmes de timing d'état
       setTimeout(() => {
-        submitAlert();
-      }, 500);
+        submitAlert(photoUri, uri);
+      }, 200);
     }
   };
 
-  const submitAlert = async () => {
-    if (!photoUri || !audioUri) {
+  const submitAlert = async (currentPhotoUri?: string | null, currentAudioUri?: string | null) => {
+    // Utiliser les URIs passés en paramètres OU les états (pour compatibilité retry)
+    const photo = currentPhotoUri !== undefined ? currentPhotoUri : photoUri;
+    const audio = currentAudioUri !== undefined ? currentAudioUri : audioUri;
+
+    if (!photo || !audio) {
       Alert.alert('Erreur', 'Photo et audio requis');
       setFlowStep('idle');
       return;
@@ -145,16 +150,16 @@ const AlertFirefighterScreen: React.FC = () => {
       formData.append('latitude', location.coords.latitude.toString());
       formData.append('longitude', location.coords.longitude.toString());
 
-      console.log('📸 Photo URI:', photoUri);
+      console.log('📸 Photo URI:', photo);
       formData.append('photo', {
-        uri: photoUri,
+        uri: photo,
         name: `alert_${user.id}_${Date.now()}.jpg`,
         type: 'image/jpeg',
       } as any);
 
-      console.log('🎤 Audio URI:', audioUri);
+      console.log('🎤 Audio URI:', audio);
       formData.append('audio', {
-        uri: audioUri,
+        uri: audio,
         name: `alert_${user.id}_${Date.now()}.m4a`,
         type: 'audio/m4a',
       } as any);
@@ -254,7 +259,7 @@ const AlertFirefighterScreen: React.FC = () => {
           </View>
           <Text style={styles.title}>Alerte Pompier</Text>
           <Text style={styles.subtitle}>
-            Signalez une urgence dont vous êtes témoin
+            Signalez une urgence ou un danger
           </Text>
         </View>
 
@@ -264,7 +269,7 @@ const AlertFirefighterScreen: React.FC = () => {
             <View style={styles.infoBox}>
               <Ionicons name="information-circle" size={24} color="#FF9500" />
               <Text style={styles.infoText}>
-                Signalez une urgence dont vous êtes témoin.{'\n'}
+                Signalez une urgence ou un danger potentiel.{'\n'}
                 Prenez une photo de la situation.
               </Text>
             </View>
@@ -273,8 +278,8 @@ const AlertFirefighterScreen: React.FC = () => {
               style={styles.startButton}
               onPress={startAlertFlow}
             >
-              <Ionicons name="call" size={48} color="#FFFFFF" />
-              <Text style={styles.startButtonText}>📞 APPELER LE 180</Text>
+              <Ionicons name="alert-circle" size={48} color="#FFFFFF" />
+              <Text style={styles.startButtonText}>🚨 SIGNALER UNE URGENCE</Text>
             </TouchableOpacity>
           </>
         )}

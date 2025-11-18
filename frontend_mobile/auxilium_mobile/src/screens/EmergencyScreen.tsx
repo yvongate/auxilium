@@ -750,8 +750,8 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
           </View>
         )}
 
-        {/* SUBMITTING: Analyse en cours */}
-        {flowStep === 'submitting' && (
+        {/* SUBMITTING: Analyse en cours (masqué si en attente du pompier) */}
+        {flowStep === 'submitting' && !waitingForCall && (
           <View style={styles.submittingContainer}>
             <ActivityIndicator size="large" color="#FF3B30" />
             <Text style={styles.submittingText}>

@@ -64,32 +64,43 @@ def analyze_emergency_with_deepinfra(
         }
 
     # Prompt d'analyse (raisonnement intelligent, pas de règles strictes)
-    prompt = f"""Tu es un expert en analyse d'urgences pour le centre d'appels pompiers français (18/112). Tu as de l'expérience et du bon sens.
+    prompt = f"""Tu es un expert en analyse d'urgences pour le centre d'appels d'urgence français (18 Pompiers). Tu as de l'expérience et du bon sens.
 
 CONTEXTE:
 - Photo envoyée par un citoyen via application d'urgence
 - Transcription audio: "{transcription}"
+- IMPORTANT: Bien que ce soit un centre pompiers, tu DOIS accepter TOUTES les vraies urgences (médicales, sécurité, accidents, etc.)
 
 TA MISSION:
 Analyse cette situation avec ton intelligence et ton expérience. Pose-toi ces questions:
 
 1. QUE VOIS-TU dans la photo?
-   - Y a-t-il un danger visible? (feu, blessure, accident, catastrophe)
+   - Y a-t-il un danger visible? (feu, blessure, accident, catastrophe, menace)
    - La situation semble-t-elle normale ou anormale?
    - Qu'est-ce qui attire ton attention?
 
 2. QUE DIT l'audio?
-   - La personne décrit-elle une situation dangereuse?
+   - La personne décrit-elle une situation dangereuse ou préoccupante?
    - Ses mots correspondent-ils à ce que montre la photo?
    - Le ton est-il cohérent avec la situation visuelle?
 
 3. RAISONNEMENT:
-   - Si tu étais régulateur au 18, enverrais-tu les pompiers?
-   - Y a-t-il un danger immédiat pour des vies humaines?
+   - Est-ce une VRAIE URGENCE nécessitant une intervention d'un service d'urgence?
+   - Y a-t-il un danger pour des vies humaines ou la sécurité publique?
    - La photo ET l'audio ensemble racontent-ils une histoire d'urgence réelle?
    - Ou est-ce une fausse alerte, un canular, une confusion?
 
-UTILISE TON JUGEMENT:
+4. QUEL SERVICE EST LE PLUS APPROPRIÉ?
+   - Pompiers: incendie, accident, extraction, dangers matériels
+   - SAMU (15): urgence médicale, malaise, blessure, crise psychologique/suicidaire
+   - Police (17): agression, violence, menace, trouble à l'ordre public
+   - Plusieurs services peuvent être nécessaires simultanément!
+
+RÈGLES IMPORTANTES:
+- ACCEPTE toutes les vraies urgences, même si ce n'est pas directement pompiers
+- Exemple: crise suicidaire → valide l'urgence, recommande SAMU (les pompiers aideront en attendant)
+- Exemple: malaise cardiaque → valide l'urgence, recommande SAMU + pompiers
+- Exemple: agression en cours → valide l'urgence, recommande police + pompiers si nécessaire
 - Une vraie urgence a généralement des preuves visuelles ET cohérence audio
 - Méfie-toi des demandes vagues sans preuve visible
 - Fais confiance à ce que tu VOIS plus qu'à ce que tu ENTENDS
@@ -99,16 +110,24 @@ PAS DE RÈGLES RIGIDES - RAISONNE ET DÉCIDE.
 
 Réponds en JSON (en français):
 {{
-    "urgence_pompiers": true/false,
+    "urgence_valide": true/false,  // true = vraie urgence nécessitant intervention (peu importe le service)
     "confiance": 0.0-1.0,
-    "raisonnement": "Explique ton raisonnement complet: ce que tu vois, ce que tu entends, pourquoi tu décides oui/non",
-    "type_urgence": "incendie|medical|accident|catastrophe_naturelle|securite|aucune",
+    "raisonnement": "Explique ton raisonnement complet: ce que tu vois, ce que tu entends, pourquoi tu décides oui/non, et pourquoi tu recommandes ces services",
+    "type_urgence": "incendie|medical|accident|catastrophe_naturelle|securite|psychologique|aucune",
     "gravite": "critique|elevee|moyenne|faible|aucune",
-    "services_requis": ["pompiers", "samu", "police"],
+    "services_requis": ["pompiers", "samu", "police"],  // Liste TOUS les services pertinents
+    "service_principal": "pompiers|samu|police",  // Le service LE PLUS approprié
     "niveau_danger": "imminent|present|potentiel|aucun",
-    "description": "ULTRA COURT - 5-10 mots max (ex: 'Incendie appartement fumée', 'Personne blessée au sol', 'Accident 2 voitures')",
-    "action_recommandee": "Ce que tu recommandes"
+    "description": "ULTRA COURT - 5-10 mots max (ex: 'Incendie appartement fumée', 'Personne blessée au sol', 'Crise suicidaire balcon')",
+    "action_recommandee": "Ce que tu recommandes (incluant notification aux autres services si nécessaire)"
 }}
+
+EXEMPLES:
+- Incendie → urgence_valide: true, services_requis: ["pompiers"], service_principal: "pompiers"
+- Crise suicidaire → urgence_valide: true, services_requis: ["samu", "police", "pompiers"], service_principal: "samu"
+- Malaise cardiaque → urgence_valide: true, services_requis: ["samu", "pompiers"], service_principal: "samu"
+- Agression violente → urgence_valide: true, services_requis: ["police", "samu"], service_principal: "police"
+- Bâtiment fissuré (pas immédiat) → urgence_valide: true, services_requis: ["pompiers"], service_principal: "pompiers"
 
 Prends ton temps, observe bien la photo, écoute l'audio, et RAISONNE:"""
 
@@ -202,23 +221,36 @@ Prends ton temps, observe bien la photo, écoute l'audio, et RAISONNE:"""
             analysis = json.loads(content_stripped)
 
             # Normaliser le format (support ancien et nouveau format)
-            if "urgence_pompiers" in analysis:
-                # Nouveau format français
+            if "urgence_valide" in analysis:
+                # Nouveau format 2025 (accepte toutes urgences)
+                analysis["is_emergency"] = analysis.get("urgence_valide")
+                analysis["reasoning"] = analysis.get("raisonnement", "Analyse automatique")
+                analysis["confidence"] = analysis.get("confiance", 0.5)
+                analysis["emergency_type"] = analysis.get("type_urgence", "unknown")
+                analysis["severity"] = analysis.get("gravite", "medium")
+                analysis["danger_level"] = analysis.get("niveau_danger", "potential")
+                analysis["services_needed"] = analysis.get("services_requis", [])
+                analysis["primary_service"] = analysis.get("service_principal", "pompiers")
+                analysis["recommended_action"] = analysis.get("action_recommandee", "")
+            elif "urgence_pompiers" in analysis:
+                # Ancien format français (pompiers uniquement)
                 analysis["is_emergency"] = analysis.get("urgence_pompiers")
-                # Support "raisonnement" et "analyse"
                 analysis["reasoning"] = analysis.get("raisonnement") or analysis.get("analyse", "Analyse automatique")
                 analysis["confidence"] = analysis.get("confiance", 0.5)
                 analysis["emergency_type"] = analysis.get("type_urgence", "unknown")
                 analysis["severity"] = analysis.get("gravite", "medium")
                 analysis["danger_level"] = analysis.get("niveau_danger", "potential")
                 analysis["services_needed"] = analysis.get("services_requis", [])
+                analysis["primary_service"] = "pompiers"
                 analysis["recommended_action"] = analysis.get("action_recommandee", "")
             elif "reasoning" not in analysis:
                 # Validation ancien format
                 analysis["reasoning"] = "Analyse automatique"
 
-            print(f"[DeepInfra] Urgence: {analysis.get('is_emergency') or analysis.get('urgence_pompiers')}")
-            print(f"[DeepInfra] Confidence: {analysis.get('confidence') or analysis.get('confiance')}")
+            print(f"[DeepInfra] Urgence: {analysis.get('is_emergency')}")
+            print(f"[DeepInfra] Services: {analysis.get('services_needed')}")
+            print(f"[DeepInfra] Service principal: {analysis.get('primary_service')}")
+            print(f"[DeepInfra] Confidence: {analysis.get('confidence')}")
 
             return {
                 "success": True,
