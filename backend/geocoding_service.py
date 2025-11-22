@@ -1,10 +1,14 @@
 """
 Service de géocodage inversé avec recherche de Points d'Intérêt (POI)
 
-Utilise l'API Nominatim d'OpenStreetMap pour :
-1. Convertir coordonnées GPS → adresse lisible
-2. Trouver les POI proches (églises, supermarchés, monuments, etc.)
-3. Formater une adresse compréhensible pour les pompiers
+Système HYBRIDE :
+1. Essaie d'abord OpenStreetMap (OSM) - GRATUIT
+2. Si aucun POI trouvé → Google Places API en fallback - PAYANT
+
+Utilise :
+- Nominatim (OSM) pour convertir coordonnées GPS → adresse lisible
+- OSM + Google Places pour trouver les POI proches
+- Formatage intelligent pour les pompiers
 
 Exemple de sortie :
 "Abidjan, Koumassi, Sopim près de l'église Vase d'Honneur (47m)"
@@ -12,14 +16,23 @@ Exemple de sortie :
 
 import requests
 import time
+import os
 from typing import Optional, Dict, List, Tuple
+from dotenv import load_dotenv
 import logging
+
+# Charger variables d'environnement
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Configuration Nominatim
+# Configuration Nominatim (OpenStreetMap)
 NOMINATIM_BASE_URL = "https://nominatim.openstreetmap.org"
 USER_AGENT = "Auxilium/1.0 (Emergency Services App)"  # Requis par Nominatim
+
+# Configuration Google Places API
+GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY", "")
+GOOGLE_PLACES_BASE_URL = "https://maps.googleapis.com/maps/api/place"
 
 # Catégories de POI à rechercher (par priorité)
 POI_CATEGORIES = [
@@ -76,9 +89,18 @@ def get_address_with_poi(latitude: float, longitude: float) -> Dict[str, any]:
         base_address = _format_base_address(base_address_data)
         logger.info(f"📍 Adresse de base: {base_address}")
 
-        # Étape 2: Rechercher les POI dans un rayon de 200m
-        pois = _search_nearby_pois(latitude, longitude, radius_meters=200)
-        logger.info(f"🏛️ POI trouvés: {len(pois)}")
+        # Étape 2: Rechercher les POI avec système HYBRIDE
+        # 2.1. Essayer d'abord OSM (gratuit, rayon 500m pour plus de chances)
+        pois = _search_nearby_pois(latitude, longitude, radius_meters=500)
+        logger.info(f"🏛️ POI OSM trouvés: {len(pois)}")
+
+        # 2.2. Si aucun POI OSM → utiliser Google Places en fallback
+        if len(pois) == 0 and GOOGLE_PLACES_API_KEY:
+            logger.info("🔄 Aucun POI OSM → Essai Google Places API...")
+            pois = _search_google_places(latitude, longitude, radius_meters=500)
+            logger.info(f"🏛️ POI Google trouvés: {len(pois)}")
+        elif len(pois) == 0:
+            logger.warning("⚠️ Aucun POI trouvé et clé Google Places manquante")
 
         # Étape 3: Sélectionner le POI le plus proche
         nearest_poi = pois[0] if pois else None
@@ -239,6 +261,142 @@ def _calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> f
     c = 2 * atan2(sqrt(a), sqrt(1 - a))
 
     return R * c
+
+
+def _search_google_places(latitude: float, longitude: float, radius_meters: int = 500) -> List[Dict]:
+    """
+    Recherche les POI via Google Places API Nearby Search.
+
+    Utilisé en FALLBACK quand OSM ne retourne aucun POI.
+
+    Args:
+        latitude: Latitude GPS
+        longitude: Longitude GPS
+        radius_meters: Rayon de recherche en mètres (max 50000m = 50km)
+
+    Returns:
+        Liste de POI triés par distance (le plus proche en premier)
+    """
+    if not GOOGLE_PLACES_API_KEY:
+        logger.warning("⚠️ Clé Google Places API manquante")
+        return []
+
+    try:
+        # Types de POI prioritaires pour Google Places
+        # https://developers.google.com/maps/documentation/places/web-service/supported_types
+        place_types = [
+            "church",           # Églises
+            "mosque",           # Mosquées
+            "hospital",         # Hôpitaux
+            "school",           # Écoles
+            "university",       # Universités
+            "supermarket",      # Supermarchés
+            "shopping_mall",    # Centres commerciaux
+            "police",           # Commissariats
+            "fire_station",     # Casernes
+            "city_hall",        # Mairies
+            "gas_station",      # Stations essence
+            "bank",             # Banques
+            "restaurant",       # Restaurants
+            "pharmacy",         # Pharmacies
+            "stadium",          # Stades
+        ]
+
+        all_pois = []
+
+        # Appel API Google Places Nearby Search
+        url = f"{GOOGLE_PLACES_BASE_URL}/nearbysearch/json"
+        params = {
+            "location": f"{latitude},{longitude}",
+            "radius": radius_meters,
+            "key": GOOGLE_PLACES_API_KEY,
+            "language": "fr",  # Résultats en français
+        }
+
+        try:
+            response = requests.get(url, params=params, timeout=10)
+            response.raise_for_status()
+            data = response.json()
+
+            if data.get("status") == "OK":
+                results = data.get("results", [])
+
+                for place in results:
+                    # Filtrer uniquement les types de POI pertinents
+                    place_types_set = set(place.get("types", []))
+                    if not any(t in place_types_set for t in place_types):
+                        continue  # Ignorer les POI non pertinents
+
+                    place_name = place.get("name", "")
+                    place_lat = place.get("geometry", {}).get("location", {}).get("lat")
+                    place_lon = place.get("geometry", {}).get("location", {}).get("lng")
+
+                    if place_name and place_lat and place_lon:
+                        # Calculer distance
+                        distance = _calculate_distance(latitude, longitude, place_lat, place_lon)
+
+                        # Déterminer catégorie
+                        category = _get_google_place_category(place.get("types", []))
+
+                        all_pois.append({
+                            "name": place_name,
+                            "category": category,
+                            "distance_meters": int(distance),
+                            "lat": place_lat,
+                            "lon": place_lon,
+                            "raw_name": place_name,
+                            "source": "google"  # Marquer la source
+                        })
+
+                logger.info(f"✅ Google Places API retourné {len(all_pois)} POI")
+
+            elif data.get("status") == "ZERO_RESULTS":
+                logger.info("ℹ️ Google Places: aucun résultat")
+
+            else:
+                logger.warning(f"⚠️ Google Places API status: {data.get('status')}")
+
+        except Exception as e:
+            logger.error(f"❌ Erreur Google Places API: {e}")
+            return []
+
+        # Trier par distance
+        all_pois.sort(key=lambda x: x["distance_meters"])
+
+        return all_pois[:10]  # Limiter à 10 POI max
+
+    except Exception as e:
+        logger.error(f"❌ Erreur Google Places: {e}")
+        return []
+
+
+def _get_google_place_category(types: List[str]) -> str:
+    """
+    Traduit les types Google Places en catégories françaises lisibles.
+    """
+    type_translations = {
+        "church": "Église",
+        "mosque": "Mosquée",
+        "hospital": "Hôpital",
+        "school": "École",
+        "university": "Université",
+        "supermarket": "Supermarché",
+        "shopping_mall": "Centre commercial",
+        "police": "Commissariat",
+        "fire_station": "Caserne",
+        "city_hall": "Mairie",
+        "gas_station": "Station essence",
+        "bank": "Banque",
+        "restaurant": "Restaurant",
+        "pharmacy": "Pharmacie",
+        "stadium": "Stade",
+    }
+
+    for t in types:
+        if t in type_translations:
+            return type_translations[t]
+
+    return types[0] if types else "Lieu"
 
 
 def _format_base_address(address_data: Dict) -> str:
