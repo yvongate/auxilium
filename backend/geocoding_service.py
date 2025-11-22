@@ -1,0 +1,361 @@
+"""
+Service de géocodage inversé avec recherche de Points d'Intérêt (POI)
+
+Utilise l'API Nominatim d'OpenStreetMap pour :
+1. Convertir coordonnées GPS → adresse lisible
+2. Trouver les POI proches (églises, supermarchés, monuments, etc.)
+3. Formater une adresse compréhensible pour les pompiers
+
+Exemple de sortie :
+"Abidjan, Koumassi, Sopim près de l'église Vase d'Honneur (47m)"
+"""
+
+import requests
+import time
+from typing import Optional, Dict, List, Tuple
+import logging
+
+logger = logging.getLogger(__name__)
+
+# Configuration Nominatim
+NOMINATIM_BASE_URL = "https://nominatim.openstreetmap.org"
+USER_AGENT = "Auxilium/1.0 (Emergency Services App)"  # Requis par Nominatim
+
+# Catégories de POI à rechercher (par priorité)
+POI_CATEGORIES = [
+    "amenity=place_of_worship",  # Églises, mosquées, temples
+    "amenity=hospital",           # Hôpitaux
+    "amenity=school",             # Écoles
+    "amenity=university",         # Universités
+    "shop=supermarket",           # Supermarchés
+    "shop=mall",                  # Centres commerciaux
+    "amenity=police",             # Commissariats
+    "amenity=fire_station",       # Casernes de pompiers
+    "amenity=townhall",           # Mairies
+    "tourism=monument",           # Monuments
+    "amenity=fuel",               # Stations essence
+    "amenity=bank",               # Banques
+    "amenity=restaurant",         # Restaurants connus
+    "building=commercial",        # Bâtiments commerciaux
+]
+
+
+def get_address_with_poi(latitude: float, longitude: float) -> Dict[str, any]:
+    """
+    Récupère l'adresse complète avec POI proches pour des coordonnées GPS.
+
+    Args:
+        latitude: Latitude GPS
+        longitude: Longitude GPS
+
+    Returns:
+        Dict contenant:
+        - full_address: Adresse complète formatée avec POI
+        - base_address: Adresse de base (ville, quartier, rue)
+        - nearest_poi: POI le plus proche (nom + distance)
+        - all_pois: Liste de tous les POI trouvés
+        - raw_data: Données brutes de Nominatim
+    """
+    try:
+        logger.info(f"🗺️ Géocodage inversé pour: {latitude}, {longitude}")
+
+        # Étape 1: Reverse geocoding (coordonnées → adresse de base)
+        base_address_data = _reverse_geocode(latitude, longitude)
+
+        if not base_address_data:
+            logger.warning("⚠️ Impossible d'obtenir l'adresse de base")
+            return {
+                "full_address": f"Coordonnées: {latitude:.6f}, {longitude:.6f}",
+                "base_address": None,
+                "nearest_poi": None,
+                "all_pois": [],
+                "raw_data": None
+            }
+
+        # Formater l'adresse de base
+        base_address = _format_base_address(base_address_data)
+        logger.info(f"📍 Adresse de base: {base_address}")
+
+        # Étape 2: Rechercher les POI dans un rayon de 200m
+        pois = _search_nearby_pois(latitude, longitude, radius_meters=200)
+        logger.info(f"🏛️ POI trouvés: {len(pois)}")
+
+        # Étape 3: Sélectionner le POI le plus proche
+        nearest_poi = pois[0] if pois else None
+
+        # Étape 4: Formater l'adresse complète
+        full_address = _format_full_address(base_address, nearest_poi, pois)
+
+        logger.info(f"✅ Adresse finale: {full_address}")
+
+        return {
+            "full_address": full_address,
+            "base_address": base_address,
+            "nearest_poi": nearest_poi,
+            "all_pois": pois[:3],  # Garder les 3 plus proches
+            "raw_data": base_address_data
+        }
+
+    except Exception as e:
+        logger.error(f"❌ Erreur géocodage: {e}", exc_info=True)
+        return {
+            "full_address": f"Coordonnées: {latitude:.6f}, {longitude:.6f}",
+            "base_address": None,
+            "nearest_poi": None,
+            "all_pois": [],
+            "raw_data": None
+        }
+
+
+def _reverse_geocode(latitude: float, longitude: float) -> Optional[Dict]:
+    """
+    Reverse geocoding : coordonnées GPS → adresse
+    """
+    try:
+        url = f"{NOMINATIM_BASE_URL}/reverse"
+        params = {
+            "lat": latitude,
+            "lon": longitude,
+            "format": "json",
+            "addressdetails": 1,
+            "zoom": 18,  # Niveau de détail maximum
+        }
+        headers = {
+            "User-Agent": USER_AGENT
+        }
+
+        response = requests.get(url, params=params, headers=headers, timeout=10)
+        response.raise_for_status()
+
+        # Respect de la limite Nominatim (1 req/sec)
+        time.sleep(1)
+
+        return response.json()
+
+    except Exception as e:
+        logger.error(f"Erreur reverse geocoding: {e}")
+        return None
+
+
+def _search_nearby_pois(latitude: float, longitude: float, radius_meters: int = 200) -> List[Dict]:
+    """
+    Recherche les POI (Points d'Intérêt) dans un rayon donné.
+
+    Returns:
+        Liste de POI triés par distance (le plus proche en premier)
+        Chaque POI contient: {name, category, distance_meters, lat, lon}
+    """
+    all_pois = []
+
+    try:
+        # Convertir rayon mètres → degrés (approximation: 1 degré ≈ 111km)
+        radius_deg = radius_meters / 111000
+
+        # Construire la bounding box autour du point
+        bbox = f"{longitude - radius_deg},{latitude - radius_deg},{longitude + radius_deg},{latitude + radius_deg}"
+
+        # Rechercher pour chaque catégorie de POI
+        for category in POI_CATEGORIES:
+            url = f"{NOMINATIM_BASE_URL}/search"
+            params = {
+                "format": "json",
+                "viewbox": bbox,
+                "bounded": 1,
+                "limit": 5,
+                "amenity": category.split("=")[1] if "amenity" in category else None,
+                "shop": category.split("=")[1] if "shop" in category else None,
+                "tourism": category.split("=")[1] if "tourism" in category else None,
+                "building": category.split("=")[1] if "building" in category else None,
+            }
+            # Nettoyer les paramètres None
+            params = {k: v for k, v in params.items() if v is not None}
+
+            headers = {"User-Agent": USER_AGENT}
+
+            try:
+                response = requests.get(url, params=params, headers=headers, timeout=10)
+                response.raise_for_status()
+                results = response.json()
+
+                # Calculer la distance pour chaque POI
+                for result in results:
+                    poi_lat = float(result.get("lat", 0))
+                    poi_lon = float(result.get("lon", 0))
+
+                    # Calcul de distance (formule haversine simplifiée)
+                    distance = _calculate_distance(latitude, longitude, poi_lat, poi_lon)
+
+                    if distance <= radius_meters:
+                        poi_name = result.get("display_name", "").split(",")[0]  # Premier élément
+
+                        all_pois.append({
+                            "name": poi_name,
+                            "category": _translate_category(category),
+                            "distance_meters": int(distance),
+                            "lat": poi_lat,
+                            "lon": poi_lon,
+                            "raw_name": result.get("display_name", "")
+                        })
+
+                # Respect limite Nominatim
+                time.sleep(1)
+
+            except Exception as e:
+                logger.debug(f"Erreur recherche POI {category}: {e}")
+                continue
+
+        # Trier par distance (le plus proche en premier)
+        all_pois.sort(key=lambda x: x["distance_meters"])
+
+        # Dédupliquer les POI similaires
+        unique_pois = []
+        seen_names = set()
+        for poi in all_pois:
+            if poi["name"] not in seen_names:
+                unique_pois.append(poi)
+                seen_names.add(poi["name"])
+
+        return unique_pois
+
+    except Exception as e:
+        logger.error(f"Erreur recherche POI: {e}")
+        return []
+
+
+def _calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """
+    Calcule la distance en mètres entre deux points GPS (formule de Haversine).
+    """
+    from math import radians, sin, cos, sqrt, atan2
+
+    R = 6371000  # Rayon de la Terre en mètres
+
+    lat1_rad = radians(lat1)
+    lat2_rad = radians(lat2)
+    delta_lat = radians(lat2 - lat1)
+    delta_lon = radians(lon2 - lon1)
+
+    a = sin(delta_lat / 2) ** 2 + cos(lat1_rad) * cos(lat2_rad) * sin(delta_lon / 2) ** 2
+    c = 2 * atan2(sqrt(a), sqrt(1 - a))
+
+    return R * c
+
+
+def _format_base_address(address_data: Dict) -> str:
+    """
+    Formate l'adresse de base de manière lisible.
+
+    Priorité: Ville, Quartier/Suburb, Rue
+    """
+    addr = address_data.get("address", {})
+
+    parts = []
+
+    # Ville
+    city = addr.get("city") or addr.get("town") or addr.get("village")
+    if city:
+        parts.append(city)
+
+    # Quartier / Suburb
+    suburb = addr.get("suburb") or addr.get("neighbourhood") or addr.get("hamlet")
+    if suburb:
+        parts.append(suburb)
+
+    # Rue (optionnel, seulement si pertinent)
+    road = addr.get("road")
+    if road and len(parts) < 2:  # Ajouter que si pas assez d'infos
+        parts.append(road)
+
+    # Pays (en dernier)
+    country = addr.get("country")
+
+    if parts:
+        base = ", ".join(parts)
+        return f"{base}, {country}" if country else base
+
+    # Fallback sur display_name
+    return address_data.get("display_name", "Adresse inconnue")
+
+
+def _format_full_address(base_address: str, nearest_poi: Optional[Dict], all_pois: List[Dict]) -> str:
+    """
+    Formate l'adresse complète avec le POI le plus proche.
+
+    Format: "Abidjan, Koumassi, Sopim près de l'église Vase d'Honneur (47m)"
+    """
+    if not nearest_poi:
+        return base_address
+
+    # Formater la distance
+    distance = nearest_poi["distance_meters"]
+    distance_str = f"{distance}m" if distance < 1000 else f"{distance/1000:.1f}km"
+
+    # Construire l'adresse complète
+    poi_name = nearest_poi["name"]
+    poi_category = nearest_poi["category"]
+
+    # Format: "Ville, Quartier près de [Catégorie] Nom (distance)"
+    full = f"{base_address}\nPrès de : {poi_name} ({distance_str})"
+
+    # Ajouter un 2e POI si pertinent et proche
+    if len(all_pois) > 1 and all_pois[1]["distance_meters"] < 150:
+        poi2 = all_pois[1]
+        dist2 = poi2["distance_meters"]
+        dist2_str = f"{dist2}m" if dist2 < 1000 else f"{dist2/1000:.1f}km"
+        full += f"\nAussi proche : {poi2['name']} ({dist2_str})"
+
+    return full
+
+
+def _translate_category(category: str) -> str:
+    """
+    Traduit les catégories OSM en français lisible.
+    """
+    translations = {
+        "amenity=place_of_worship": "Lieu de culte",
+        "amenity=hospital": "Hôpital",
+        "amenity=school": "École",
+        "amenity=university": "Université",
+        "shop=supermarket": "Supermarché",
+        "shop=mall": "Centre commercial",
+        "amenity=police": "Commissariat",
+        "amenity=fire_station": "Caserne",
+        "amenity=townhall": "Mairie",
+        "tourism=monument": "Monument",
+        "amenity=fuel": "Station essence",
+        "amenity=bank": "Banque",
+        "amenity=restaurant": "Restaurant",
+        "building=commercial": "Bâtiment commercial",
+    }
+    return translations.get(category, category)
+
+
+# Test manuel du service
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+
+    # Test avec des coordonnées d'Abidjan (exemple: Plateau)
+    test_lat = 5.3167
+    test_lon = -4.0167
+
+    print(f"\n🧪 Test de géocodage pour: {test_lat}, {test_lon}\n")
+
+    result = get_address_with_poi(test_lat, test_lon)
+
+    print("=" * 60)
+    print("📍 ADRESSE COMPLÈTE:")
+    print(result["full_address"])
+    print("=" * 60)
+    print(f"\n📌 Adresse de base: {result['base_address']}")
+
+    if result["nearest_poi"]:
+        poi = result["nearest_poi"]
+        print(f"\n🏛️ POI le plus proche:")
+        print(f"   - Nom: {poi['name']}")
+        print(f"   - Catégorie: {poi['category']}")
+        print(f"   - Distance: {poi['distance_meters']}m")
+
+    if result["all_pois"]:
+        print(f"\n📍 Autres POI proches:")
+        for poi in result["all_pois"][1:]:
+            print(f"   - {poi['name']} ({poi['distance_meters']}m)")

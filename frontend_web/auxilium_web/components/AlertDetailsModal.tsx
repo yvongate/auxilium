@@ -118,27 +118,73 @@ export default function AlertDetailsModal({
               )}
 
               {/* Localisation */}
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
-                <div className="flex items-center gap-2 mb-3">
-                  <MapPin className="h-5 w-5 text-orange-600" />
-                  <h3 className="font-bold text-gray-900">Localisation</h3>
+              <div className="bg-gradient-to-br from-orange-50 to-orange-100 rounded-xl p-5 border-2 border-orange-300 shadow-lg">
+                <div className="flex items-center gap-2 mb-4">
+                  <MapPin className="h-6 w-6 text-orange-600" />
+                  <h3 className="font-bold text-gray-900 text-lg">📍 Localisation</h3>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-4">
+                  {/* Adresse principale avec POI */}
                   {alert.address && (
-                    <p className="text-gray-700 font-medium">{alert.address}</p>
-                  )}
-                  {alert.location_lat && alert.location_lng && (
-                    <div className="space-y-1">
-                      <p className="text-sm text-gray-600">
-                        Latitude: <span className="font-mono">{alert.location_lat.toFixed(6)}</span>
-                      </p>
-                      <p className="text-sm text-gray-600">
-                        Longitude: <span className="font-mono">{alert.location_lng.toFixed(6)}</span>
-                      </p>
+                    <div className="bg-white rounded-lg p-4 border-l-4 border-orange-500 shadow-md">
+                      <div className="space-y-2">
+                        {alert.address.split('\n').map((line, index) => {
+                          // Première ligne = adresse de base (en gras)
+                          if (index === 0) {
+                            return (
+                              <p key={index} className="text-gray-900 font-bold text-base leading-relaxed">
+                                📌 {line}
+                              </p>
+                            )
+                          }
+                          // Lignes suivantes = POI (avec icônes)
+                          if (line.includes('Près de')) {
+                            return (
+                              <p key={index} className="text-orange-700 font-semibold text-sm leading-relaxed flex items-start gap-2">
+                                <span className="text-lg">🏛️</span>
+                                <span>{line}</span>
+                              </p>
+                            )
+                          }
+                          if (line.includes('Aussi proche')) {
+                            return (
+                              <p key={index} className="text-orange-600 font-medium text-sm leading-relaxed flex items-start gap-2">
+                                <span className="text-lg">📍</span>
+                                <span>{line}</span>
+                              </p>
+                            )
+                          }
+                          // Autres lignes
+                          return (
+                            <p key={index} className="text-gray-700 text-sm leading-relaxed">
+                              {line}
+                            </p>
+                          )
+                        })}
+                      </div>
                     </div>
                   )}
+
+                  {/* Coordonnées GPS (repliables) */}
                   {alert.location_lat && alert.location_lng && (
-                    <div className="relative w-full h-48 bg-gray-200 rounded-lg overflow-hidden mt-3">
+                    <details className="bg-white rounded-lg p-3 border border-gray-200">
+                      <summary className="cursor-pointer text-sm font-medium text-gray-600 hover:text-orange-600 transition-colors">
+                        🧭 Voir coordonnées GPS précises
+                      </summary>
+                      <div className="mt-2 space-y-1 pl-4">
+                        <p className="text-xs text-gray-600">
+                          Latitude: <span className="font-mono font-semibold">{alert.location_lat.toFixed(6)}</span>
+                        </p>
+                        <p className="text-xs text-gray-600">
+                          Longitude: <span className="font-mono font-semibold">{alert.location_lng.toFixed(6)}</span>
+                        </p>
+                      </div>
+                    </details>
+                  )}
+
+                  {/* Carte interactive */}
+                  {alert.location_lat && alert.location_lng && (
+                    <div className="relative w-full h-56 bg-gray-200 rounded-lg overflow-hidden shadow-md border-2 border-orange-200">
                       <iframe
                         width="100%"
                         height="100%"

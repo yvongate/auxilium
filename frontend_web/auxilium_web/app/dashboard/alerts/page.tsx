@@ -184,13 +184,31 @@ export default function AlertsPage() {
                   <div className="p-6">
                     <div className="space-y-3 mb-6">
                       {alert.address && (
-                        <div className="flex items-center space-x-2 text-sm text-gray-600">
-                          <MapPin className="h-4 w-4 text-orange-500 flex-shrink-0" />
-                          <span className="font-medium line-clamp-1">{alert.address}</span>
+                        <div className="space-y-1">
+                          {alert.address.split('\n').map((line, idx) => {
+                            // Afficher uniquement les 2 premières lignes (adresse + POI principal)
+                            if (idx === 0) {
+                              return (
+                                <div key={idx} className="flex items-start space-x-2 text-sm text-gray-900">
+                                  <MapPin className="h-4 w-4 text-orange-500 flex-shrink-0 mt-0.5" />
+                                  <span className="font-bold line-clamp-1">{line}</span>
+                                </div>
+                              )
+                            }
+                            if (idx === 1 && line.includes('Près de')) {
+                              return (
+                                <div key={idx} className="flex items-start space-x-2 text-xs text-orange-700 ml-6">
+                                  <span className="font-semibold line-clamp-1">{line}</span>
+                                </div>
+                              )
+                            }
+                            return null
+                          })}
                         </div>
                       )}
 
-                      {alert.location_lat && alert.location_lng && (
+                      {/* Coordonnées GPS (optionnel, masqué si on a une adresse) */}
+                      {!alert.address && alert.location_lat && alert.location_lng && (
                         <div className="flex items-center space-x-2 text-xs text-gray-500">
                           <span>📍</span>
                           <span className="font-mono">

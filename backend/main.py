@@ -21,6 +21,7 @@ from supabase_service import supabase_service
 from audio_transcription import audio_transcription_service
 from webrtc_signaling import signaling_server, handle_firefighter_websocket, handle_user_websocket
 from summary_service import summary_service
+from geocoding_service import get_address_with_poi
 
 # Charger les variables d'environnement depuis config.env (même dossier)
 load_dotenv(Path(__file__).with_name("config.env"))
@@ -796,7 +797,20 @@ async def create_emergency_session(
         db.add(session)
         db.commit()
         db.refresh(session)
-        
+
+        # 3.1. Géocodage inversé : obtenir adresse lisible + POI proches
+        try:
+            print(f"🗺️ Géocodage pour: {latitude}, {longitude}")
+            geocoding_result = get_address_with_poi(latitude, longitude)
+            session.address = geocoding_result["full_address"]
+            db.commit()
+            print(f"✅ Adresse: {session.address}")
+        except Exception as e:
+            print(f"⚠️ Erreur géocodage: {e}")
+            # Fallback sur coordonnées GPS si erreur
+            session.address = f"Coordonnées: {latitude:.6f}, {longitude:.6f}"
+            db.commit()
+
         # 4. Envoyer à l'IA Colab pour analyse
         print(f"Analyse IA pour session {session.id}...")
         ai_result = analyze_emergency_with_ai(
@@ -1423,13 +1437,17 @@ async def create_firefighter_alert(
             transcript = await audio_transcription_service.transcribe_audio(audio_url)
             print(f"✅ Transcription: {transcript[:100]}...")
 
-        # 4. Géocoding inverse (adresse)
+        # 4. Géocoding inverse avec POI (adresse + points de repère)
         address = None
         try:
-            address = supabase_service.reverse_geocode(latitude, longitude)
-            print(f"📍 Adresse: {address}")
+            print(f"🗺️ Géocodage avec POI pour: {latitude}, {longitude}")
+            geocoding_result = get_address_with_poi(latitude, longitude)
+            address = geocoding_result["full_address"]
+            print(f"✅ Adresse avec POI: {address}")
         except Exception as e:
             print(f"⚠️ Erreur géocoding: {e}")
+            # Fallback sur coordonnées GPS
+            address = f"Coordonnées: {latitude:.6f}, {longitude:.6f}"
 
         # 5. Créer l'alerte en base (status: en_attente)
         alert = FirefighterAlert(
