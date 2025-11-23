@@ -92,22 +92,21 @@ export default function VideoCallModal({
 
     const fetchSessionDetails = async () => {
       try {
-        const sessionResponse = await fetch(`https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}`)
+        // Utiliser le bon endpoint avec /details
+        const sessionResponse = await fetch(`https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}/details`)
         if (sessionResponse.ok) {
-          const sessionData = await sessionResponse.json()
+          const response = await sessionResponse.json()
+          // L'API retourne {success: true, session: {...}}
+          const sessionData = response.session
           setSessionDetails(sessionData) // Stocker tous les détails
-          const userId = sessionData.user_id
 
-          if (userId) {
-            const userResponse = await fetch(`https://auxilium-backend.onrender.com/users/${userId}`)
-            if (userResponse.ok) {
-              const userData = await userResponse.json()
-              setUserInfo({
-                full_name: userData.full_name,
-                age: userData.age,
-                phone_number: userData.phone_number
-              })
-            }
+          // Les user_info sont déjà inclus dans la réponse
+          if (sessionData.user_info) {
+            setUserInfo({
+              full_name: sessionData.user_info.full_name,
+              age: sessionData.user_info.age,
+              phone_number: sessionData.user_info.phone_number
+            })
           }
         }
       } catch (error) {
@@ -423,8 +422,8 @@ export default function VideoCallModal({
         return
       }
 
-      const sessionData = await sessionResponse.json()
-      const userId = sessionData.session.user_id
+      const response = await sessionResponse.json()
+      const userId = response.session.user_id
 
       // 2. Bloquer l'utilisateur
       const blockResponse = await fetch(`https://auxilium-backend.onrender.com/users/${userId}/block`, {
