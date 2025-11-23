@@ -694,10 +694,10 @@ export default function VideoCallModal({
                             <p className="text-white text-sm">{sessionDetails.ia_result.result.description}</p>
                           </div>
                         )}
-                        {sessionDetails.ia_result.result.reasoning && (
-                          <div className="mt-3">
-                            <p className="text-gray-400 text-xs mb-1">Raisonnement IA:</p>
-                            <p className="text-gray-300 text-sm">{sessionDetails.ia_result.result.reasoning}</p>
+                        {sessionDetails.ia_result.result.action_recommandee && (
+                          <div className="mt-3 p-3 bg-blue-900/30 border border-blue-500/30 rounded">
+                            <p className="text-blue-300 text-xs font-semibold mb-1">⚡ Action recommandée:</p>
+                            <p className="text-blue-100 text-sm">{sessionDetails.ia_result.result.action_recommandee}</p>
                           </div>
                         )}
                       </>
