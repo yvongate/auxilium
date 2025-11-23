@@ -69,13 +69,13 @@ export async function sendChatMessage(
 }
 
 /**
- * Uploader une photo ou vidéo dans le chat
+ * Uploader une photo, vidéo ou audio dans le chat
  */
 export async function uploadChatMedia(
   sessionId: number,
   senderId: number,
   senderType: string,
-  mediaType: 'photo' | 'video',
+  mediaType: 'photo' | 'video' | 'audio',
   fileUri: string
 ): Promise<UploadMediaResponse> {
   try {
@@ -86,7 +86,10 @@ export async function uploadChatMedia(
 
     // Créer l'objet file pour React Native
     const filename = fileUri.split('/').pop() || 'media';
-    const fileType = mediaType === 'photo' ? 'image/jpeg' : 'video/mp4';
+    const fileType =
+      mediaType === 'photo' ? 'image/jpeg' :
+      mediaType === 'video' ? 'video/mp4' :
+      'audio/m4a'; // audio
 
     formData.append('file', {
       uri: fileUri,
