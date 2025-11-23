@@ -1223,12 +1223,12 @@ async def upload_chat_media(
     session_id: int,
     sender_id: int = Form(...),
     sender_type: str = Form(...),  # 'user' ou 'firefighter'
-    media_type: str = Form(...),  # 'photo' ou 'video'
+    media_type: str = Form(...),  # 'photo', 'video' ou 'audio'
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
     """
-    Uploader une photo ou vidéo dans le chat d'une session d'urgence
+    Uploader une photo, vidéo ou audio dans le chat d'une session d'urgence
     """
     try:
         # Vérifier que la session existe
@@ -1246,14 +1246,20 @@ async def upload_chat_media(
             media_url = await supabase_service.upload_file(file, folder, "chat_photo")
         elif media_type == "video":
             media_url = await supabase_service.upload_file(file, folder, "chat_video")
+        elif media_type == "audio":
+            media_url = await supabase_service.upload_file(file, folder, "chat_audio")
         else:
-            raise HTTPException(status_code=400, detail="Type de média invalide (photo ou video)")
+            raise HTTPException(status_code=400, detail="Type de média invalide (photo, video ou audio)")
 
         if not media_url:
             raise HTTPException(status_code=500, detail="Erreur upload média")
 
         # Créer le message dans session_updates
-        update_type = "chat_photo" if media_type == "photo" else "chat_video"
+        update_type = (
+            "chat_photo" if media_type == "photo" else
+            "chat_video" if media_type == "video" else
+            "chat_audio"
+        )
         chat_media = SessionUpdate(
             session_id=session_id,
             update_type=update_type,
@@ -1266,7 +1272,8 @@ async def upload_chat_media(
         db.commit()
         db.refresh(chat_media)
 
-        print(f"📷 Média chat #{chat_media.id} uploadé par {sender_type} {sender_id} dans session {session_id}")
+        media_emoji = "📷" if media_type == "photo" else "🎥" if media_type == "video" else "🎤"
+        print(f"{media_emoji} Média chat {media_type} #{chat_media.id} uploadé par {sender_type} {sender_id} dans session {session_id}")
 
         # Récupérer le nom de l'expéditeur
         sender_name = "Utilisateur"
