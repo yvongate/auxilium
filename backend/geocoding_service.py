@@ -1,14 +1,14 @@
 """
 Service de géocodage inversé avec recherche de Points d'Intérêt (POI)
 
-Système HYBRIDE :
-1. Essaie d'abord OpenStreetMap (OSM) - GRATUIT
-2. Si aucun POI trouvé → Google Places API en fallback - PAYANT
+Système HYBRIDE OPTIMISÉ (Quota-Aware) :
+1. Essaie d'abord Google Places (utiliser quota gratuit 200 req/mois)
+2. Si quota Google épuisé → Bascule sur OpenStreetMap (gratuit illimité)
 
-Utilise :
-- Nominatim (OSM) pour convertir coordonnées GPS → adresse lisible
-- OSM + Google Places pour trouver les POI proches
-- Formatage intelligent pour les pompiers
+Stratégie intelligente :
+- Google Places = 200 premiers appels/mois GRATUITS + POI excellents
+- OSM = Gratuit illimité pour le reste du mois
+- Reset automatique chaque 1er du mois
 
 Exemple de sortie :
 "Abidjan, Koumassi, Sopim près de l'église Vase d'Honneur (47m)"
@@ -17,6 +17,9 @@ Exemple de sortie :
 import requests
 import time
 import os
+import json
+from datetime import datetime
+from pathlib import Path
 from typing import Optional, Dict, List, Tuple
 from dotenv import load_dotenv
 import logging
@@ -33,6 +36,10 @@ USER_AGENT = "Auxilium/1.0 (Emergency Services App)"  # Requis par Nominatim
 # Configuration Google Places API
 GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY", "")
 GOOGLE_PLACES_BASE_URL = "https://maps.googleapis.com/maps/api/place"
+GOOGLE_MONTHLY_FREE_QUOTA = 200  # Quota gratuit Google Places
+
+# Fichier de suivi du quota Google
+QUOTA_FILE = Path(__file__).parent / ".google_places_quota.json"
 
 # Catégories de POI à rechercher (par priorité)
 POI_CATEGORIES = [
@@ -51,6 +58,84 @@ POI_CATEGORIES = [
     "amenity=restaurant",         # Restaurants connus
     "building=commercial",        # Bâtiments commerciaux
 ]
+
+
+# === GESTION DU QUOTA GOOGLE PLACES ===
+
+def _load_quota_data() -> Dict:
+    """Charge les données de quota Google Places depuis le fichier."""
+    try:
+        if QUOTA_FILE.exists():
+            with open(QUOTA_FILE, 'r') as f:
+                return json.load(f)
+    except Exception as e:
+        logger.warning(f"⚠️ Erreur lecture quota file: {e}")
+
+    # Données par défaut
+    return {
+        "month": datetime.now().strftime("%Y-%m"),
+        "count": 0,
+        "last_reset": datetime.now().isoformat()
+    }
+
+
+def _save_quota_data(data: Dict):
+    """Sauvegarde les données de quota dans le fichier."""
+    try:
+        with open(QUOTA_FILE, 'w') as f:
+            json.dump(data, f, indent=2)
+    except Exception as e:
+        logger.error(f"❌ Erreur sauvegarde quota: {e}")
+
+
+def _check_and_reset_quota() -> Dict:
+    """
+    Vérifie si on est dans un nouveau mois et réinitialise le quota si nécessaire.
+    Returns: Données de quota actualisées
+    """
+    data = _load_quota_data()
+    current_month = datetime.now().strftime("%Y-%m")
+
+    # Reset si nouveau mois
+    if data.get("month") != current_month:
+        logger.info(f"🔄 Nouveau mois détecté: {current_month}. Reset du quota Google Places.")
+        data = {
+            "month": current_month,
+            "count": 0,
+            "last_reset": datetime.now().isoformat()
+        }
+        _save_quota_data(data)
+
+    return data
+
+
+def _has_google_quota_available() -> bool:
+    """
+    Vérifie si le quota gratuit Google Places est encore disponible ce mois-ci.
+    """
+    if not GOOGLE_PLACES_API_KEY:
+        return False
+
+    data = _check_and_reset_quota()
+    available = data.get("count", 0) < GOOGLE_MONTHLY_FREE_QUOTA
+
+    if available:
+        logger.debug(f"✅ Quota Google disponible: {data['count']}/{GOOGLE_MONTHLY_FREE_QUOTA}")
+    else:
+        logger.info(f"⚠️ Quota Google épuisé: {data['count']}/{GOOGLE_MONTHLY_FREE_QUOTA} → Bascule sur OSM")
+
+    return available
+
+
+def _increment_google_quota():
+    """Incrémente le compteur d'utilisation du quota Google Places."""
+    data = _check_and_reset_quota()
+    data["count"] = data.get("count", 0) + 1
+    _save_quota_data(data)
+    logger.debug(f"📊 Quota Google utilisé: {data['count']}/{GOOGLE_MONTHLY_FREE_QUOTA}")
+
+
+# === FIN GESTION QUOTA ===
 
 
 def get_address_with_poi(latitude: float, longitude: float) -> Dict[str, any]:
@@ -89,18 +174,29 @@ def get_address_with_poi(latitude: float, longitude: float) -> Dict[str, any]:
         base_address = _format_base_address(base_address_data)
         logger.info(f"📍 Adresse de base: {base_address}")
 
-        # Étape 2: Rechercher les POI avec système HYBRIDE
-        # 2.1. Essayer d'abord OSM (gratuit, rayon 500m pour plus de chances)
-        pois = _search_nearby_pois(latitude, longitude, radius_meters=500)
-        logger.info(f"🏛️ POI OSM trouvés: {len(pois)}")
+        # Étape 2: Rechercher les POI avec système HYBRIDE OPTIMISÉ
+        # STRATÉGIE: Google d'abord (quota gratuit), puis OSM
 
-        # 2.2. Si aucun POI OSM → utiliser Google Places en fallback
-        if len(pois) == 0 and GOOGLE_PLACES_API_KEY:
-            logger.info("🔄 Aucun POI OSM → Essai Google Places API...")
+        pois = []
+
+        # 2.1. Essayer Google Places si quota disponible
+        if _has_google_quota_available():
+            logger.info("🔄 Quota Google disponible → Utilisation de Google Places API...")
             pois = _search_google_places(latitude, longitude, radius_meters=500)
-            logger.info(f"🏛️ POI Google trouvés: {len(pois)}")
-        elif len(pois) == 0:
-            logger.warning("⚠️ Aucun POI trouvé et clé Google Places manquante")
+
+            if len(pois) > 0:
+                _increment_google_quota()  # Incrémenter seulement si résultats trouvés
+                logger.info(f"✅ Google Places: {len(pois)} POI trouvés")
+            else:
+                logger.info("⚠️ Google Places: 0 POI → Essai OSM...")
+                pois = _search_nearby_pois(latitude, longitude, radius_meters=500)
+                logger.info(f"🏛️ OSM: {len(pois)} POI trouvés")
+
+        # 2.2. Sinon utiliser OSM (quota Google épuisé ou pas de clé API)
+        else:
+            logger.info("🗺️ Quota Google épuisé ou indisponible → Utilisation d'OSM...")
+            pois = _search_nearby_pois(latitude, longitude, radius_meters=500)
+            logger.info(f"🏛️ OSM: {len(pois)} POI trouvés")
 
         # Étape 3: Sélectionner le POI le plus proche
         nearest_poi = pois[0] if pois else None
