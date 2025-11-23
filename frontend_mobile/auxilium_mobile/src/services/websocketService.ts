@@ -4,7 +4,7 @@
  */
 
 export type WebSocketMessage = {
-  type: 'connected' | 'firefighter_joined' | 'webrtc_signal' | 'user_disconnected' | 'firefighter_disconnected' | 'new_emergency' | 'user_blocked';
+  type: 'connected' | 'firefighter_joined' | 'webrtc_signal' | 'user_disconnected' | 'firefighter_disconnected' | 'new_emergency' | 'user_blocked' | 'user_declined_video';
   role?: 'user' | 'firefighter';
   session_id?: number;
   user_id?: number;

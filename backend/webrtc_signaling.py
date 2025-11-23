@@ -359,6 +359,26 @@ class WebRTCSignalingServer:
                 # Relayer le candidat ICE
                 await self.relay_webrtc_signal(session_id, role, message)
 
+            elif msg_type == "user_declined_video":
+                # L'utilisateur a refusé la vidéo et choisi le chat
+                logger.info(f"📱 Utilisateur a refusé la vidéo pour session {session_id}")
+
+                # Notifier le pompier
+                if session_id in self.active_connections:
+                    if "firefighter" in self.active_connections[session_id]:
+                        firefighter_ws = self.active_connections[session_id]["firefighter"]
+
+                        try:
+                            await firefighter_ws.send_json({
+                                "type": "user_declined_video",
+                                "session_id": session_id,
+                                "message": message.get("message", "L'utilisateur a choisi le chat uniquement"),
+                                "timestamp": datetime.utcnow().isoformat()
+                            })
+                            logger.info(f"✅ Pompier notifié: utilisateur en chat uniquement")
+                        except Exception as e:
+                            logger.error(f"❌ Erreur notification pompier: {e}")
+
             elif msg_type == "ping":
                 # Répondre au ping pour garder la connexion active
                 await websocket.send_json({

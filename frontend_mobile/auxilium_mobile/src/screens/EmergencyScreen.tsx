@@ -544,19 +544,58 @@ const EmergencyScreen: React.FC<EmergencyScreenProps> = ({ navigation }) => {
           return;
         }
 
-        console.log('👨‍🚒 Pompier a rejoint l\'appel ! Navigation automatique vers VideoCall...');
-        hasNavigated = true;
-
+        console.log('👨‍🚒 Pompier souhaite démarrer un appel vidéo');
         setWaitingForCall(false);
 
-        // Nettoyer la session en attente
-        await emergencyService.clearPendingSession();
+        // Demander la permission avant d'ouvrir la vidéo
+        Alert.alert(
+          '👨‍🚒 Un pompier veut vous aider',
+          'Un pompier est disponible pour vous aider.\n\n🎥 Il souhaite vous voir en vidéo pour mieux comprendre votre situation.\n\n💬 Vous pouvez aussi choisir de communiquer par messages si vous préférez.',
+          [
+            {
+              text: '💬 Messages uniquement',
+              style: 'cancel',
+              onPress: async () => {
+                console.log('✅ Utilisateur a choisi le chat uniquement');
+                hasNavigated = true;
 
-        // Navigation automatique immédiate vers l'écran d'appel vidéo (sans Alert)
-        navigation.navigate('VideoCall', {
-          sessionId: sessionId,
-          userId: userId,
-        });
+                // Nettoyer la session en attente
+                await emergencyService.clearPendingSession();
+
+                // Informer le pompier que l'utilisateur a choisi le chat
+                websocketService.send({
+                  type: 'user_declined_video',
+                  session_id: sessionId,
+                  user_id: userId,
+                  message: 'L\'utilisateur a choisi le chat uniquement'
+                });
+
+                // Navigation vers le chat
+                navigation.navigate('EmergencyChat', {
+                  sessionId: sessionId,
+                  userId: userId,
+                });
+              }
+            },
+            {
+              text: '📹 Accepter l\'appel vidéo',
+              onPress: async () => {
+                console.log('✅ Utilisateur a accepté l\'appel vidéo');
+                hasNavigated = true;
+
+                // Nettoyer la session en attente
+                await emergencyService.clearPendingSession();
+
+                // Navigation vers VideoCall
+                navigation.navigate('VideoCall', {
+                  sessionId: sessionId,
+                  userId: userId,
+                });
+              }
+            }
+          ],
+          { cancelable: false }
+        );
       });
 
       // Écouter si l'urgence est auto-annulée (timeout 5 min)

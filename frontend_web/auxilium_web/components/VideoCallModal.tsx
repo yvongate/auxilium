@@ -272,6 +272,20 @@ export default function VideoCallModal({
             alert('L\'utilisateur s\'est déconnecté. L\'appel est terminé.')
             cleanup()
             onClose()
+          } else if (message.type === 'user_declined_video') {
+            console.log('💬 Utilisateur a choisi le chat uniquement')
+
+            // Fermer la modal vidéo
+            cleanup()
+
+            // Informer le pompier
+            alert('L\'utilisateur a préféré communiquer par chat.\n\nLe chat va s\'ouvrir automatiquement.')
+
+            // Fermer VideoCallModal
+            onClose()
+
+            // Note: Le chat s'ouvrira via le bouton "Ouvrir chat" dans le dashboard
+            // car le statut de la session est "en_suivi"
           }
         } catch (error) {
           console.error('❌ Erreur traitement message (POMPIER):', error)
