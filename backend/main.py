@@ -1062,6 +1062,7 @@ async def close_emergency_session(
 ):
     """
     Clôturer une session d'urgence (terminée par le pompier)
+    Génère automatiquement un résumé IA après la clôture
     """
     try:
         session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
@@ -1077,6 +1078,16 @@ async def close_emergency_session(
 
         # Notifier l'utilisateur que la session est terminée (via WebSocket si connecté)
         await signaling_server.notify_session_closed(session_id)
+
+        # Générer automatiquement le résumé IA en arrière-plan
+        try:
+            print(f"📄 Lancement de la génération automatique du résumé pour session #{session_id}...")
+            # Appeler directement la génération de résumé
+            await generate_emergency_summary(session_id, db)
+            print(f"✅ Résumé généré automatiquement pour session #{session_id}")
+        except Exception as summary_error:
+            # Ne pas bloquer la clôture si la génération échoue
+            print(f"⚠️ Erreur génération résumé automatique: {summary_error}")
 
         return {
             "success": True,
@@ -1932,10 +1943,15 @@ async def generate_emergency_summary(
         ).first()
 
         if existing_summary:
-            raise HTTPException(
-                status_code=400,
-                detail="Un résumé existe déjà pour cette session"
-            )
+            print(f"ℹ️ Résumé déjà existant pour session #{session_id}, retour du résumé existant")
+            return {
+                "success": True,
+                "summary_id": existing_summary.id,
+                "summary": existing_summary.ai_summary,
+                "media_deleted": existing_summary.media_deleted_at is not None,
+                "storage_saved_mb": 0.0,
+                "message": "Résumé existant retourné"
+            }
 
         # 2. Récupérer les messages chat
         chat_messages = db.query(SessionUpdate).filter(
