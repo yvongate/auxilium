@@ -89,8 +89,11 @@ class Firefighter(Base):
 
 class BannedDevice(Base):
     """
-    Table pour bannir définitivement des appareils (téléphones) et comptes Apple
+    Table pour bannir temporairement ou définitivement des appareils (téléphones) et comptes Apple
     Utilisé pour empêcher les utilisateurs malveillants de créer de nouveaux comptes
+
+    Ban temporaire : banned_until est défini (ex: now + 3 jours)
+    Ban permanent : banned_until est NULL
     """
     __tablename__ = "banned_devices"
 
@@ -101,6 +104,7 @@ class BannedDevice(Base):
     reason = Column(Text, nullable=False)  # Raison du ban : "Canular répété", "Abus du système", etc.
     firefighter_id = Column(Integer, ForeignKey("firefighters.id", ondelete="SET NULL"))  # Pompier qui a banni
     banned_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    banned_until = Column(TIMESTAMP(timezone=True), nullable=True)  # NULL = ban permanent, datetime = ban temporaire
     notes = Column(Text)  # Notes additionnelles
 
     # Relations
