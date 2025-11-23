@@ -654,53 +654,13 @@ export default function VideoCallModal({
                 )}
 
                 {/* Analyse IA */}
-                {sessionDetails.ia_result && (
+                {sessionDetails.ia_result && sessionDetails.ia_result.result && (
                   <div className="bg-gray-800 rounded-lg p-4">
-                    <p className="text-gray-400 text-xs font-semibold mb-2">🤖 ANALYSE IA</p>
-                    {sessionDetails.ia_result.result && (
-                      <>
-                        {sessionDetails.ia_result.result.emergency_type && (
-                          <div className="mb-2">
-                            <span className="text-gray-400 text-sm">Type: </span>
-                            <span className="text-white font-medium">{sessionDetails.ia_result.result.emergency_type}</span>
-                          </div>
-                        )}
-                        {sessionDetails.ia_result.result.severity && (
-                          <div className="mb-2">
-                            <span className="text-gray-400 text-sm">Gravité: </span>
-                            <span className={`font-medium ${
-                              sessionDetails.ia_result.result.severity === 'critique' ? 'text-red-400' :
-                              sessionDetails.ia_result.result.severity === 'elevee' ? 'text-orange-400' :
-                              sessionDetails.ia_result.result.severity === 'moyenne' ? 'text-yellow-400' :
-                              'text-green-400'
-                            }`}>{sessionDetails.ia_result.result.severity}</span>
-                          </div>
-                        )}
-                        {sessionDetails.ia_result.result.services_needed && sessionDetails.ia_result.result.services_needed.length > 0 && (
-                          <div className="mb-2">
-                            <span className="text-gray-400 text-sm">Services requis: </span>
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {sessionDetails.ia_result.result.services_needed.map((service: string, idx: number) => (
-                                <span key={idx} className="px-2 py-1 bg-blue-600 text-white text-xs rounded">
-                                  {service}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {sessionDetails.ia_result.result.description && (
-                          <div className="mt-3">
-                            <p className="text-gray-400 text-xs mb-1">Description:</p>
-                            <p className="text-white text-sm">{sessionDetails.ia_result.result.description}</p>
-                          </div>
-                        )}
-                        {sessionDetails.ia_result.result.action_recommandee && (
-                          <div className="mt-3 p-3 bg-blue-900/30 border border-blue-500/30 rounded">
-                            <p className="text-blue-300 text-xs font-semibold mb-1">⚡ Action recommandée:</p>
-                            <p className="text-blue-100 text-sm">{sessionDetails.ia_result.result.action_recommandee}</p>
-                          </div>
-                        )}
-                      </>
+                    <p className="text-gray-400 text-xs font-semibold mb-3">🤖 ANALYSE IA</p>
+                    {(sessionDetails.ia_result.result.raisonnement || sessionDetails.ia_result.result.reasoning) && (
+                      <p className="text-white text-sm leading-relaxed">
+                        {sessionDetails.ia_result.result.raisonnement || sessionDetails.ia_result.result.reasoning}
+                      </p>
                     )}
                   </div>
                 )}
