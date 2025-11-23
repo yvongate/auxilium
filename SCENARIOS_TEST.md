@@ -412,6 +412,109 @@
 
 ---
 
+### **Scénario 16b: Demande de permission vidéo (Nouveau - 2025-11-23)**
+
+#### **Contexte**:
+Pour éviter de faire peur aux victimes, la caméra ne s'ouvre plus automatiquement. Une boîte de dialogue demande à la victime de choisir entre vidéo ou chat uniquement.
+
+#### **Étapes - CAS 1: Victime choisit VIDÉO**:
+1. **Victime**: En attente pompier, WebSocket connecté
+2. **Pompier**: Clique "Prendre en charge" dans le dashboard
+3. **Backend**: Envoie 'firefighter_joined' à la victime
+4. **Victime**: Reçoit event, **ALERT s'affiche** avec 2 options :
+   - "💬 Messages uniquement"
+   - "📹 Accepter l'appel vidéo"
+5. **Victime**: Appuie sur "📹 Accepter l'appel vidéo"
+6. → Navigation vers VideoCallScreen
+7. → Demande permissions caméra/micro
+8. → Établissement connexion WebRTC normale (voir Scénario 16)
+9. **Pompier**: VideoCallModal reste ouverte, reçoit l'OFFER
+10. → Appel vidéo établi normalement
+
+#### **Étapes - CAS 2: Victime choisit CHAT UNIQUEMENT**:
+1. **Victime**: En attente pompier, WebSocket connecté
+2. **Pompier**: Clique "Prendre en charge" dans le dashboard
+3. **Backend**: Envoie 'firefighter_joined' à la victime
+4. **Victime**: Reçoit event, **ALERT s'affiche** avec 2 options
+5. **Victime**: Appuie sur "💬 Messages uniquement"
+6. **Victime**:
+   - Envoie signal WebSocket `{type: 'user_declined_video', session_id, user_id}`
+   - Session en attente nettoyée (emergencyService.clearPendingSession())
+   - Navigation vers EmergencyChatScreen
+7. **Backend**: Reçoit 'user_declined_video', le relaie au pompier
+8. **Pompier**:
+   - VideoCallModal reçoit 'user_declined_video'
+   - Alert s'affiche : "L'utilisateur a préféré communiquer par chat"
+   - VideoCallModal se ferme (cleanup + onClose)
+   - Caméra/micro ne sont jamais activés
+9. **Pompier**: Peut maintenant ouvrir le chat via le bouton "Ouvrir chat" dans le dashboard
+10. **Les deux**: Communication par chat uniquement
+
+#### **✅ Points à vérifier - CAS VIDÉO**:
+- [ ] Alert s'affiche avec les 2 options claires
+- [ ] Titre : "👨‍🚒 Un pompier veut vous aider"
+- [ ] Message explique pourquoi la vidéo est demandée
+- [ ] Bouton vidéo lance le flow normal (pas de régression)
+- [ ] Permissions caméra/micro demandées APRÈS le choix
+- [ ] Navigation vers VideoCallScreen fonctionne
+- [ ] WebRTC s'établit normalement
+
+#### **✅ Points à vérifier - CAS CHAT**:
+- [ ] Bouton "Messages uniquement" accessible (style 'cancel')
+- [ ] Signal WebSocket 'user_declined_video' envoyé avec bon format
+- [ ] Message contient : session_id, user_id, type, message
+- [ ] Session en attente nettoyée (clearPendingSession)
+- [ ] Navigation vers EmergencyChatScreen (pas VideoCall)
+- [ ] Caméra ne s'ouvre jamais (pas de permission demandée)
+- [ ] Backend relaie le signal au pompier
+- [ ] Pompier reçoit notification dans VideoCallModal
+- [ ] Alert pompier : message clair et informatif
+- [ ] VideoCallModal se ferme automatiquement (cleanup appelé)
+- [ ] PeerConnection fermée proprement côté pompier
+- [ ] LocalStream arrêté côté pompier
+- [ ] WebSocket fermé proprement
+- [ ] Pompier peut ouvrir chat via dashboard
+- [ ] Chat fonctionne normalement des deux côtés
+- [ ] Statut session reste 'en_suivi' (pas 'cloture')
+
+#### **✅ Points à vérifier - GÉNÉRAL**:
+- [ ] Pas de régression sur le flow vidéo existant
+- [ ] Pas de régression sur le flow chat post-vidéo
+- [ ] Alert non cancelable (pas de tap outside pour fermer)
+- [ ] Logs console clairs des deux côtés
+- [ ] Pas d'erreurs JavaScript
+- [ ] hasNavigated flag fonctionne (pas de double navigation)
+
+#### **🔍 Logs à surveiller - MOBILE (Victime)**:
+```
+👨‍🚒 Pompier souhaite démarrer un appel vidéo
+✅ Utilisateur a choisi le chat uniquement (ou accepté l'appel vidéo)
+📤 Message envoyé: {type: 'user_declined_video', ...}
+🔌 Navigation vers EmergencyChat (ou VideoCall)
+```
+
+#### **🔍 Logs à surveiller - WEB (Pompier)**:
+```
+📩 Message WebSocket reçu (POMPIER): user_declined_video
+💬 Utilisateur a choisi le chat uniquement
+🧹 Nettoyage de l'appel (POMPIER)
+```
+
+#### **❌ Problèmes potentiels à tester**:
+1. **Race condition**: Que se passe-t-il si victime choisit chat PENDANT que l'OFFER est envoyée ?
+2. **Double tap**: Que se passe-t-il si victime tape plusieurs fois sur un bouton ?
+3. **Réseau lent**: Message 'user_declined_video' arrive en retard au pompier
+4. **App tuée**: Victime tue l'app pendant l'alert
+5. **Pompier ferme modal**: Pompier ferme VideoCallModal avant de recevoir le signal
+
+#### **🎯 Objectif de cette feature**:
+- ✅ Éviter de faire peur aux victimes avec caméra automatique
+- ✅ Donner le choix entre vidéo et chat
+- ✅ Synchroniser pompier et victime (pas de désynchronisation)
+- ✅ Maintenir l'option vidéo pour ceux qui sont à l'aise
+
+---
+
 ### **Scénario 17: Chat temps réel pendant appel**
 
 #### **Étapes**:
@@ -502,6 +605,7 @@
 - [ ] 14. Appel vidéo pompier
 - [ ] 15. Clôture intervention
 - [ ] 16. Établissement WebRTC complet
+- [ ] **16b. Permission vidéo - Choix vidéo/chat (NOUVEAU)**
 - [ ] 17. Chat temps réel
 
 ### **Bugs à corriger**:
