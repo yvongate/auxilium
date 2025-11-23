@@ -488,10 +488,41 @@ async def create_user(user_data: UserCreate, db: Session = Depends(get_db)):
                     print(f"   Apple User ID banni: {banned_device.apple_user_id}")
                 print(f"   Raison: {banned_device.reason}")
                 print(f"   Banni le: {banned_device.banned_at}")
-                raise HTTPException(
-                    status_code=403,
-                    detail="Votre compte a été banni définitivement pour abus du service. Contactez le support si vous pensez qu'il s'agit d'une erreur."
-                )
+
+                # Vérifier si le ban a expiré
+                if banned_device.banned_until:
+                    # Ban temporaire
+                    now = datetime.utcnow()
+                    if now >= banned_device.banned_until:
+                        # Ban expiré, supprimer et autoriser la création
+                        print(f"✅ Ban expiré (banni jusqu'au {banned_device.banned_until}), suppression du ban")
+                        db.delete(banned_device)
+                        db.commit()
+                        # Continuer avec la création du compte
+                    else:
+                        # Ban encore actif
+                        time_remaining = banned_device.banned_until - now
+                        days_remaining = time_remaining.days
+                        hours_remaining = time_remaining.seconds // 3600
+                        print(f"   Ban actif jusqu'au: {banned_device.banned_until}")
+                        print(f"   Temps restant: {days_remaining}j {hours_remaining}h")
+
+                        if days_remaining > 0:
+                            detail_msg = f"Votre compte a été suspendu pour {days_remaining} jour{'s' if days_remaining > 1 else ''} supplémentaire{'s' if days_remaining > 1 else ''} pour abus du service."
+                        else:
+                            detail_msg = f"Votre compte a été suspendu pour {hours_remaining} heure{'s' if hours_remaining > 1 else ''} supplémentaire{'s' if hours_remaining > 1 else ''} pour abus du service."
+
+                        raise HTTPException(
+                            status_code=403,
+                            detail=detail_msg
+                        )
+                else:
+                    # Ban permanent (banned_until is NULL)
+                    print(f"   Ban permanent")
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Votre compte a été banni définitivement pour abus du service. Contactez le support si vous pensez qu'il s'agit d'une erreur."
+                    )
 
         # ✅ VÉRIFICATION 2: Utilisateur existe déjà ?
         # Vérifier par apple_user_id (prioritaire sur iOS) ou par device_id
@@ -1778,32 +1809,37 @@ async def block_user(
                     "already_banned": True
                 }
 
-        # Créer le bannissement
+        # Créer le bannissement temporaire de 3 jours
+        banned_until = datetime.utcnow() + timedelta(days=3)
+
         banned = BannedDevice(
             device_id=user.device_id,
             apple_user_id=user.apple_user_id,
             user_id=user_id,
             reason=reason,
             firefighter_id=firefighter_id,
+            banned_until=banned_until,
             notes=f"Session #{session_id}" if session_id else None
         )
         db.add(banned)
         db.commit()
         db.refresh(banned)
 
-        print(f"🚫 Utilisateur #{user_id} banni par pompier #{firefighter_id}")
+        print(f"🚫 Utilisateur #{user_id} banni pour 3 jours par pompier #{firefighter_id}")
         print(f"   Device ID: {user.device_id}")
         if user.apple_user_id:
             print(f"   Apple User ID: {user.apple_user_id}")
         print(f"   Raison: {reason}")
+        print(f"   Banni jusqu'au: {banned_until}")
 
         return {
             "success": True,
-            "message": "Utilisateur bloqué définitivement",
+            "message": "Utilisateur bloqué pour 3 jours",
             "user_id": user_id,
             "device_id": user.device_id,
             "apple_user_id": user.apple_user_id,
-            "reason": reason
+            "reason": reason,
+            "banned_until": banned_until.isoformat()
         }
 
     except HTTPException:
