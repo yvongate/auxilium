@@ -126,6 +126,7 @@ class EmergencySession(Base):
     status = Column(Enum(SessionStatus), default=SessionStatus.en_attente)
     photo_url = Column(Text)
     audio_url = Column(Text)
+    call_audio_url = Column(Text)  # Audio enregistré pendant l'appel WebRTC
     transcript = Column(Text)
     ia_result = Column(Text)
     ia_reason = Column(Text)
@@ -310,7 +311,8 @@ class EmergencySessionSummary(Base):
     ai_summary = Column(Text, nullable=False)  # Résumé complet généré par Claude
 
     # Données préservées (anonymisées/pseudonymisées)
-    transcript = Column(Text)  # Transcription audio originale
+    transcript = Column(Text)  # Transcription audio originale (enregistrement initial)
+    call_transcript = Column(Text)  # Transcription audio de l'appel vidéo (conversation pompier-victime)
     chat_messages = Column(Text)  # JSON des messages chat [{sender, content, timestamp}]
     ia_analysis = Column(Text)  # JSON de l'analyse IA (is_emergency, type, severity, etc.)
 

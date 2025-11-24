@@ -47,7 +47,8 @@ class SummaryService:
         self,
         session_data: Dict,
         chat_messages: list,
-        ia_analysis: Dict
+        ia_analysis: Dict,
+        call_transcript: Optional[str] = None
     ) -> str:
         """
         Génère un résumé IA complet d'une session d'urgence clôturée.
@@ -94,7 +95,7 @@ class SummaryService:
         """
         try:
             # Construire le prompt pour DeepInfra
-            prompt = self._build_summary_prompt(session_data, chat_messages, ia_analysis)
+            prompt = self._build_summary_prompt(session_data, chat_messages, ia_analysis, call_transcript)
 
             # Préparer la requête DeepInfra (format OpenAI)
             headers = {
@@ -153,7 +154,8 @@ class SummaryService:
         self,
         session_data: Dict,
         chat_messages: list,
-        ia_analysis: Dict
+        ia_analysis: Dict,
+        call_transcript: Optional[str] = None
     ) -> str:
         """
         Construit le prompt pour Claude pour générer le résumé.
@@ -216,6 +218,9 @@ Ce résumé sera archivé et utilisé pour :
 
 **Messages chat entre victime et pompier:**
 {chat_formatted}
+
+**Transcription de l'appel vidéo (conversation complète pompier-victime):**
+{call_transcript if call_transcript else "Aucune transcription d'appel disponible (appel vidéo sans enregistrement audio ou erreur de transcription)"}
 
 **IDs (pseudonymisés):**
 - Session ID: {session_data.get('id')}

@@ -28,6 +28,11 @@ export default function VideoCallModal({
   const [callStatus, setCallStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
   const [callDuration, setCallDuration] = useState(0)
 
+  // Enregistrement audio de l'appel
+  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null)
+  const [audioChunks, setAudioChunks] = useState<Blob[]>([])
+  const [isRecordingCall, setIsRecordingCall] = useState(false)
+
   // Informations utilisateur
   const [userInfo, setUserInfo] = useState<{
     full_name?: string
@@ -85,6 +90,18 @@ export default function VideoCallModal({
       remoteVideoRef.current.srcObject = remoteStream
     }
   }, [remoteStream])
+
+  // Démarrer l'enregistrement audio quand l'appel est connecté
+  useEffect(() => {
+    if (callStatus === 'connected' && !isRecordingCall && localStream && remoteStream) {
+      // Petit délai pour s'assurer que les streams sont bien établis
+      const timer = setTimeout(() => {
+        startCallRecording()
+      }, 2000)
+
+      return () => clearTimeout(timer)
+    }
+  }, [callStatus, localStream, remoteStream, isRecordingCall])
 
   // Récupérer les informations de l'utilisateur et détails de la session
   useEffect(() => {
@@ -307,10 +324,118 @@ export default function VideoCallModal({
     }
   }
 
+  const startCallRecording = async () => {
+    try {
+      console.log('🎙️ Démarrage enregistrement audio de l\'appel...')
+
+      // Combiner les streams audio (local + remote)
+      const audioContext = new AudioContext()
+      const destination = audioContext.createMediaStreamDestination()
+
+      // Ajouter l'audio local
+      if (localStream) {
+        const localAudioTrack = localStream.getAudioTracks()[0]
+        if (localAudioTrack) {
+          const localSource = audioContext.createMediaStreamSource(new MediaStream([localAudioTrack]))
+          localSource.connect(destination)
+          console.log('✓ Audio pompier ajouté')
+        }
+      }
+
+      // Ajouter l'audio distant (victime)
+      if (remoteStream) {
+        const remoteAudioTrack = remoteStream.getAudioTracks()[0]
+        if (remoteAudioTrack) {
+          const remoteSource = audioContext.createMediaStreamSource(new MediaStream([remoteAudioTrack]))
+          remoteSource.connect(destination)
+          console.log('✓ Audio victime ajouté')
+        }
+      }
+
+      // Créer le MediaRecorder avec le stream combiné
+      const recorder = new MediaRecorder(destination.stream, {
+        mimeType: 'audio/webm'
+      })
+
+      const chunks: Blob[] = []
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data)
+        }
+      }
+
+      recorder.onstop = () => {
+        setAudioChunks(chunks)
+        console.log(`✅ Enregistrement terminé: ${chunks.length} chunks`)
+      }
+
+      recorder.start(1000) // Capturer toutes les secondes
+      setMediaRecorder(recorder)
+      setIsRecordingCall(true)
+      console.log('✅ Enregistrement audio de l\'appel démarré')
+
+    } catch (error) {
+      console.error('❌ Erreur démarrage enregistrement audio:', error)
+    }
+  }
+
+  const stopCallRecording = async (): Promise<Blob | null> => {
+    return new Promise((resolve) => {
+      if (!mediaRecorder) {
+        resolve(null)
+        return
+      }
+
+      console.log('⏹️ Arrêt enregistrement audio...')
+
+      mediaRecorder.onstop = () => {
+        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' })
+        console.log(`✅ Audio de l'appel: ${(audioBlob.size / 1024 / 1024).toFixed(2)} MB`)
+        setIsRecordingCall(false)
+        resolve(audioBlob)
+      }
+
+      mediaRecorder.stop()
+    })
+  }
+
+  const uploadCallAudio = async (audioBlob: Blob) => {
+    try {
+      console.log('📤 Upload audio de l\'appel...')
+
+      const formData = new FormData()
+      formData.append('session_id', sessionId.toString())
+      formData.append('file', audioBlob, 'call_audio.webm')
+
+      const response = await fetch(
+        `https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}/call-audio`,
+        {
+          method: 'POST',
+          body: formData
+        }
+      )
+
+      if (response.ok) {
+        console.log('✅ Audio de l\'appel uploadé avec succès')
+      } else {
+        console.error('❌ Erreur upload audio appel:', await response.text())
+      }
+    } catch (error) {
+      console.error('❌ Erreur upload audio appel:', error)
+    }
+  }
+
   const cleanup = () => {
     // ⚠️ DEBUG: Tracer d'où vient l'appel à cleanup
     console.log('🧹 Nettoyage de l\'appel (POMPIER)')
     console.trace('📍 Stack trace cleanup pompier')
+
+    // Arrêter l'enregistrement audio si actif
+    if (mediaRecorder && isRecordingCall) {
+      mediaRecorder.stop()
+      setIsRecordingCall(false)
+    }
 
     // Arrêter les streams
     if (localStream) {
@@ -381,7 +506,16 @@ export default function VideoCallModal({
     }
 
     try {
-      // Clôturer la session dans la base de données
+      // 1. Arrêter et uploader l'enregistrement audio de l'appel (si actif)
+      if (isRecordingCall && mediaRecorder) {
+        console.log('⏹️ Arrêt et upload audio de l\'appel avant clôture...')
+        const audioBlob = await stopCallRecording()
+        if (audioBlob) {
+          await uploadCallAudio(audioBlob)
+        }
+      }
+
+      // 2. Clôturer la session dans la base de données
       const response = await fetch(`https://auxilium-backend.onrender.com/emergency-sessions/${sessionId}/close`, {
         method: 'POST',
         headers: {

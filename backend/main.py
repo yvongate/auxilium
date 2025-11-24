@@ -1054,6 +1054,52 @@ async def start_video_call(
         raise HTTPException(status_code=500, detail=f"Erreur démarrage appel: {str(e)}")
 
 
+@app.post("/emergency-sessions/{session_id}/call-audio")
+async def upload_call_audio(
+    session_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Uploader l'audio enregistré pendant l'appel vidéo WebRTC.
+    Cet audio sera transcrit et inclus dans le résumé IA.
+
+    L'audio contient la conversation complète entre pompier et victime.
+    """
+    try:
+        print(f"\n📤 Réception audio de l'appel pour session #{session_id}...")
+
+        # Vérifier que la session existe
+        session = db.query(EmergencySession).filter(EmergencySession.id == session_id).first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session non trouvée")
+
+        # Uploader l'audio de l'appel sur Supabase
+        folder = f"call_audio/session_{session_id}"
+        call_audio_url = await supabase_service.upload_file(file, folder, "call_recording")
+
+        print(f"✅ Audio de l'appel uploadé: {call_audio_url}")
+
+        # Sauvegarder l'URL dans la session
+        session.call_audio_url = call_audio_url
+        db.commit()
+
+        print(f"💾 URL audio appel sauvegardée en base pour session #{session_id}")
+
+        return {
+            "success": True,
+            "message": "Audio de l'appel uploadé avec succès",
+            "call_audio_url": call_audio_url
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Erreur upload audio appel: {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur upload audio appel: {str(e)}")
+
+
 @app.post("/emergency-sessions/{session_id}/close")
 async def close_emergency_session(
     session_id: int,
@@ -1970,6 +2016,20 @@ async def generate_emergency_summary(
             for msg in chat_messages
         ]
 
+        # 2b. Transcrire l'audio de l'appel vidéo (si disponible)
+        call_transcript = None
+        if session.call_audio_url:
+            print(f"🎤 Transcription de l'audio de l'appel vidéo...")
+            try:
+                call_transcript = await audio_transcription_service.transcribe_audio(
+                    audio_url=session.call_audio_url,
+                    filename="call_audio.webm"
+                )
+                print(f"✅ Audio de l'appel transcrit: {call_transcript[:100]}...")
+            except Exception as e:
+                print(f"⚠️ Erreur transcription audio appel: {e}")
+                call_transcript = "[Erreur transcription audio de l'appel]"
+
         # 3. Préparer les données de session
         session_data = {
             "id": session.id,
@@ -1998,7 +2058,8 @@ async def generate_emergency_summary(
         ai_summary = summary_service.generate_summary(
             session_data=session_data,
             chat_messages=chat_formatted,
-            ia_analysis=ia_analysis
+            ia_analysis=ia_analysis,
+            call_transcript=call_transcript  # Transcription audio appel vidéo
         )
 
         print(f"✅ Résumé généré ({len(ai_summary)} caractères)")
@@ -2015,6 +2076,7 @@ async def generate_emergency_summary(
             session_id=session.id,
             ai_summary=ai_summary,
             transcript=session.transcript,
+            call_transcript=call_transcript,  # Transcription audio appel vidéo
             chat_messages=json.dumps(chat_formatted),
             ia_analysis=session.ia_result,
             emergency_type=ia_analysis.get("emergency_type", "Non spécifié"),
@@ -2048,6 +2110,8 @@ async def generate_emergency_summary(
             media_urls.append(('photo', session.photo_url))
         if session.audio_url:
             media_urls.append(('audio', session.audio_url))
+        if session.call_audio_url:
+            media_urls.append(('call_audio', session.call_audio_url))
 
         if media_urls:
             print(f"🗑️ Suppression de {len(media_urls)} médias...")
@@ -2071,6 +2135,7 @@ async def generate_emergency_summary(
             # Cela empêche l'accès depuis l'app, même si les fichiers restent sur Supabase
             session.photo_url = None
             session.audio_url = None
+            session.call_audio_url = None
 
             # Marquer la date de suppression seulement si au moins un média a été supprimé
             if deleted_count > 0:
